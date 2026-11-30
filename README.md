@@ -17,6 +17,7 @@ round trips. Proposal: `i233012_i233018_Project_Proposal.pdf`.
 | `colab/02b_edit_check.ipynb` | the edit check alone, for Kaggle "Save & Run All" (runs in the background, output kept) | ~1–1.5 h |
 | `colab/03_train.ipynb` | 300-step smoke run (measures speed, projects the main run), progress viewer, main 18k-step run at batch 8 (resumable) | ~20 min + ~10 GPU-h (measured: 4.05 img/s on a T4) |
 | `colab/04_eval.ipynb` | trained generator: protection + quality on all 400 eval images under 6 post-processing conditions, speed, and the SD edit check with cloaks made at 512 px | ~1 h |
+| `demo/app.py` | the web demo (English / Urdu) and REST API; `demo/build_space.py` packages it for a Hugging Face Space (see `demo/README.md`) | ~1 s per photo on CPU |
 
 Every code cell is self-contained: it detects Colab or Kaggle, pulls the
 code, installs requirements and finds or unpacks the data (seconds when
@@ -53,6 +54,7 @@ soteria/
   runtime.py      notebook setup for Colab and Kaggle, shared by every cell
   eval/edit.py    SD1.5 img2img edit check: clean vs cloaked edits, same seed, with controls
   eval/generator.py  trained-generator evaluation: protection, quality, speed, native-size cloaks
+demo/             web app + REST API (Gradio on FastAPI), Hugging Face Space packaging
 configs/          base_256.yaml, smoke.yaml, pgd.yaml
 scripts/          prepare_data.py, check_surrogates.py
 tests/            CPU smoke tests with tiny stand-in surrogates (no downloads)
@@ -81,9 +83,12 @@ they are reported as "unseen pipeline, seen encoder".
 
 ## Known gaps (planned next)
 
-- `soteria/eval/` has only the SD1.5 img2img edit check (`edit.py`); held-out face-ID, VLM,
-  robustness and speed evals, the Gradio app
-  and API are not written yet.
+- Evaluation against held-out models (FaceNet, SigLIP, OpenAI ViT-L/14, other
+  VAEs), purification attacks, SSIM and the human perceptibility study are not
+  done yet. `soteria/eval/` covers the surrogates under JPEG / resize /
+  messaging-app conditions, speed, and the SD1.5 img2img edit check.
+- The web demo and API (`demo/`) are built and tested locally; deploying the
+  Space is a manual upload (see `demo/README.md`).
 - `platform_scale` / `platform_q` in the config are placeholders until the
   WhatsApp / Instagram round-trip calibration replaces them.
 - Stretch items from the plan are not implemented yet. In priority order:
