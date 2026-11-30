@@ -233,16 +233,61 @@ class FaceSurrogate(Surrogate):
         return F.normalize(self.net((crop - 0.5) / 0.5).float(), dim=-1)
 
 
-def cvlface_iresnet100(repo: str) -> nn.Module:
-    """CVLface checkpoints store the insightface iresnet under 'model.net.'."""
+def _cvlface_state(repo: str) -> dict:
+    """CVLface checkpoints store the backbone under 'model.net.'."""
     from huggingface_hub import hf_hub_download
     from safetensors.torch import load_file
 
     state = load_file(hf_hub_download(repo, "model.safetensors"))
     prefix = "model.net."
-    state = {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
+    return {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
+
+
+def cvlface_iresnet100(repo: str) -> nn.Module:
+    """CVLface ArcFace checkpoints: the insightface iresnet."""
     net = IResNet([3, 13, 30, 3])
-    net.load_state_dict(state, strict=True)
+    net.load_state_dict(_cvlface_state(repo), strict=True)
+    return net
+
+
+class BasicBlockIR(nn.Module):
+    """TFace / AdaFace IR block, with their state-dict names (res_layer, shortcut_layer)."""
+
+    def __init__(self, cin, cout, stride):
+        super().__init__()
+        self.shortcut_layer = (nn.MaxPool2d(1, stride) if cin == cout
+                               else nn.Sequential(nn.Conv2d(cin, cout, 1, stride, bias=False), nn.BatchNorm2d(cout)))
+        self.res_layer = nn.Sequential(
+            nn.BatchNorm2d(cin), nn.Conv2d(cin, cout, 3, 1, 1, bias=False), nn.BatchNorm2d(cout), nn.PReLU(cout),
+            nn.Conv2d(cout, cout, 3, stride, 1, bias=False), nn.BatchNorm2d(cout))
+
+    def forward(self, x):
+        return self.res_layer(x) + self.shortcut_layer(x)
+
+
+class IRBackbone(nn.Module):
+    """TFace / AdaFace IR-100/101 (stages 3, 13, 30, 3), as in the AdaFace repo's net.py."""
+
+    def __init__(self, units=(3, 13, 30, 3), num_features=512):
+        super().__init__()
+        self.input_layer = nn.Sequential(nn.Conv2d(3, 64, 3, 1, 1, bias=False), nn.BatchNorm2d(64), nn.PReLU(64))
+        blocks, cin = [], 64
+        for cout, n in zip((64, 128, 256, 512), units):
+            blocks += [BasicBlockIR(cin, cout, 2)] + [BasicBlockIR(cout, cout, 1) for _ in range(n - 1)]
+            cin = cout
+        self.body = nn.Sequential(*blocks)
+        self.output_layer = nn.Sequential(nn.BatchNorm2d(512), nn.Dropout(0.4), nn.Flatten(),
+                                          nn.Linear(512 * 7 * 7, num_features),
+                                          nn.BatchNorm1d(num_features, affine=False))
+
+    def forward(self, x):
+        return self.output_layer(self.body(self.input_layer(x)))
+
+
+def cvlface_ir101(repo: str) -> nn.Module:
+    """CVLface AdaFace checkpoints: the TFace-style IR-101 backbone."""
+    net = IRBackbone()
+    net.load_state_dict(_cvlface_state(repo), strict=True)
     return net
 
 
@@ -261,7 +306,8 @@ REGISTRY = {
     "sdxl": lambda: VAESurrogate("madebyollin/sdxl-vae-fp16-fix"),
     "flux": lambda: VAESurrogate("black-forest-labs/FLUX.1-schnell", subfolder="vae"),
     "vit_b16_laion": lambda: CLIPSurrogate("ViT-B-16", "laion2b_s34b_b88k"),
-    "vit_b32_openai": lambda: CLIPSurrogate("ViT-B-32", "openai"),
+    # OpenAI weights need the QuickGELU variant: plain "ViT-B-32" builds GELU and only warns.
+    "vit_b32_openai": lambda: CLIPSurrogate("ViT-B-32-quickgelu", "openai"),
     "arcface_ir101": lambda: FaceSurrogate(cvlface_iresnet100("minchul/cvlface_arcface_ir101_webface4m")),
     "cosface_convnext_nano": lambda: FaceSurrogate(timm_face("gaunernst/convnext_nano.cosface_ms1mv3")),
 }

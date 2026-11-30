@@ -489,6 +489,19 @@ def test_heldout_refuses_trained_models(monkeypatch):
                                     "face": ["arcface_ir101", "cosface_convnext_nano"]})
 
 
+def test_adaface_backbone_layout():
+    # Names and sizes of the CVLface AdaFace IR-101 checkpoint (verified against the real file).
+    from soteria.surrogates import IRBackbone
+    net = IRBackbone().eval()
+    sd = net.state_dict()
+    assert sum(1 for k in sd if k.endswith("res_layer.0.num_batches_tracked")) == 49
+    assert sd["output_layer.3.weight"].shape == (512, 25088) and "output_layer.4.weight" not in sd
+    # body.0 (64->64) has a parameter-free MaxPool shortcut; body.3 is the first 64->128 block.
+    assert {"input_layer.0.weight", "body.3.shortcut_layer.0.weight", "body.48.res_layer.5.running_var"} <= sd.keys()
+    assert not any(k.startswith("body.0.shortcut_layer") for k in sd)
+    assert net(torch.rand(2, 3, 112, 112)).shape == (2, 512)
+
+
 def test_noisy_upscale_same_noise_for_clean_and_cloak():
     from soteria.eval.heldout import NoisyUpscale
     nu = NoisyUpscale("cpu", pipe=FakeUpscaler())

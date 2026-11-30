@@ -50,7 +50,7 @@ from ..infer import load_generator
 from ..losses import load_lpips
 from ..metrics import protection_metrics
 from ..pgd import stratified_indices
-from ..surrogates import (REGISTRY, CLIPSurrogate, FaceSurrogate, VAESurrogate, cvlface_iresnet100,
+from ..surrogates import (REGISTRY, CLIPSurrogate, FaceSurrogate, VAESurrogate, cvlface_ir101,
                           timm_face)
 from .generator import cloak
 
@@ -58,10 +58,11 @@ SEEN = {"vae": "sd15", "clip": "vit_b16_laion", "face": "arcface_ir101"}
 # name -> (loader, the equivalent REGISTRY key if there is one, for the training check)
 HELDOUT = {
     "sdxl_vae": (lambda: VAESurrogate("madebyollin/sdxl-vae-fp16-fix"), "sdxl"),
-    "openai_vit_l14": (lambda: CLIPSurrogate("ViT-L-14", "openai"), None),
-    "openai_vit_b32": (lambda: CLIPSurrogate("ViT-B-32", "openai"), "vit_b32_openai"),
+    # OpenAI weights need the QuickGELU variants: plain "ViT-L-14" builds GELU and only warns.
+    "openai_vit_l14": (lambda: CLIPSurrogate("ViT-L-14-quickgelu", "openai"), None),
+    "openai_vit_b32": (lambda: CLIPSurrogate("ViT-B-32-quickgelu", "openai"), "vit_b32_openai"),
     "siglip_b16": (lambda: CLIPSurrogate("ViT-B-16-SigLIP", "webli"), None),
-    "adaface_ir101": (lambda: FaceSurrogate(cvlface_iresnet100("minchul/cvlface_adaface_ir101_webface12m")), None),
+    "adaface_ir101": (lambda: FaceSurrogate(cvlface_ir101("minchul/cvlface_adaface_ir101_webface12m")), None),
     "cosface_convnext_nano": (lambda: FaceSurrogate(timm_face("gaunernst/convnext_nano.cosface_ms1mv3")),
                               "cosface_convnext_nano"),
 }
@@ -92,6 +93,10 @@ class NoisyUpscale:
             pipe = StableDiffusionUpscalePipeline.from_pretrained("stabilityai/stable-diffusion-x4-upscaler",
                                                                   torch_dtype=dtype).to(device)
             pipe.set_progress_bar_config(disable=True)
+            # The upscaler decodes 1024 px images in fp32: a 4 GB activation per image on a 15 GB T4
+            # that also holds nine evaluation models. Tiled, sliced decoding keeps it to a fraction.
+            pipe.vae.enable_tiling()
+            pipe.vae.enable_slicing()
         self.pipe = pipe
 
     @torch.no_grad()
@@ -197,7 +202,7 @@ def main(argv=None):
     ap.add_argument("--config", default="configs/pgd.yaml")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--upscale-n", type=int, default=48, help="images for noisy upscaling (0 = skip)")
-    ap.add_argument("--upscale-batch", type=int, default=4)
+    ap.add_argument("--upscale-batch", type=int, default=1, help="1: the x4 output is 1024 px per image")
     ap.add_argument("overrides", nargs="*")
     args = ap.parse_args(argv)
     cfg = Config.load(args.config, args.overrides)
@@ -223,13 +228,24 @@ def main(argv=None):
     print(f"conditions {MAIN_CONDITIONS} on {len(ds)} images", flush=True)
     long = run_pass(G, mask_min, DataLoader(ds, batch_size=args.batch, num_workers=cfg.num_workers),
                     ds, models, lpips_model, device, MAIN_CONDITIONS, fns)
+    write_tables(long, checks, out)                  # saved now: the upscale pass below is the risky part
     if args.upscale_n:
         picked = stratified_indices(ds.df.source, args.upscale_n)
-        print(f"noisy_upscale on {len(picked)} images", flush=True)
-        fns["noisy_upscale"] = NoisyUpscale(device)
-        long += run_pass(G, mask_min, DataLoader(Subset(ds, picked), batch_size=args.upscale_batch),
-                         ds, models, lpips_model, device, ("noisy_upscale",), fns)
+        print(f"\nnoisy_upscale on {len(picked)} images", flush=True)
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        try:
+            fns["noisy_upscale"] = NoisyUpscale(device)
+            long += run_pass(G, mask_min, DataLoader(Subset(ds, picked), batch_size=args.upscale_batch),
+                             ds, models, lpips_model, device, ("noisy_upscale",), fns)
+        except torch.OutOfMemoryError as e:
+            print(f"[SKIPPED] noisy_upscale ran out of GPU memory ({str(e)[:120]}); the other conditions are "
+                  "saved. Rerun with a smaller --upscale-batch.")
+        else:
+            write_tables(long, checks, out)
 
+
+def write_tables(long: list[dict], checks: dict, out: Path) -> None:
     df = pd.DataFrame(long)
     df.to_csv(out / "long.csv", index=False)
     # The protection metric per family: VAE ratio, embedding cosine (lower = better).
