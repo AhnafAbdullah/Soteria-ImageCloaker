@@ -42,7 +42,9 @@ CONDITIONS = {
 
 @torch.no_grad()
 def protection_metrics(surrogates: dict, x, x_cloak, has_face, landmarks, lpips_model,
-                       conditions=("none", "jpeg75")) -> list[dict]:
+                       conditions=("none", "jpeg75"), condition_fns: dict | None = None) -> list[dict]:
+    """condition_fns adds or overrides named conditions (e.g. purification attacks)."""
+    fns = {**CONDITIONS, **(condition_fns or {})}
     b = x.shape[0]
     rows = [dict() for _ in range(b)]
 
@@ -54,7 +56,7 @@ def protection_metrics(surrogates: dict, x, x_cloak, has_face, landmarks, lpips_
         rows[i].update(psnr=psnr[i].item(), lpips=lp[i].item(), linf_255=linf[i].item())
 
     for cond in conditions:
-        xc = CONDITIONS[cond](x_cloak)
+        xc = fns[cond](x_cloak)
         for vae in surrogates.get("vae", []):
             with vae.clean():
                 z, z_adv = vae(x.float()), vae(xc.float())

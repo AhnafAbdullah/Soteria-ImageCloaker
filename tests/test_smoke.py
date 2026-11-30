@@ -432,6 +432,72 @@ def test_generator_eval_and_native_edit_check(cfg, dataset, tmp_path, monkeypatc
     assert (ed[ed.method == "generator"].lpips_vs_clean_edit > 0).all()
 
 
+class FakeUpscaler:
+    """Stand-in for the SD x4 upscaler: x4 bilinear plus noise from each item's generator."""
+
+    def __call__(self, prompt, image, generator, output_type, **_):
+        up = F.interpolate(image, scale_factor=4, mode="bilinear", align_corners=False)
+        noise = torch.stack([torch.randn(up.shape[1:], generator=g) for g in generator])
+        return type("Out", (), {"images": (up + 0.01 * noise).clamp(0, 1)})()
+
+
+def _tiny_heldout(monkeypatch, heldout):
+    from soteria.surrogates import FaceSurrogate
+    monkeypatch.setattr(heldout, "REGISTRY", {"sd15": TinyVAE, "vit_b16_laion": TinyCLIP,
+                                              "arcface_ir101": lambda: FaceSurrogate(TinyFaceNet())})
+    monkeypatch.setattr(heldout, "HELDOUT", {
+        "sdxl_vae": (TinyVAE, "sdxl"),
+        "openai_vit_l14": (TinyCLIP, None),
+        "cosface_convnext_nano": (lambda: FaceSurrogate(TinyFaceNet()), "cosface_convnext_nano"),
+    })
+    monkeypatch.setattr(heldout, "load_lpips", lambda device: TinyLPIPS().to(device))
+    real = heldout.NoisyUpscale
+    monkeypatch.setattr(heldout, "NoisyUpscale", lambda device: real(device, pipe=FakeUpscaler()))
+
+
+def test_heldout_eval(dataset, tmp_path, monkeypatch):
+    from soteria.eval import heldout
+    _tiny_heldout(monkeypatch, heldout)
+    run = tmp_path / "runs" / "base_256"
+    run.mkdir(parents=True)
+    G = CloakGenerator(8 / 255, pretrained=False)
+    nn.init.normal_(G.net.segmentation_head[0].weight, std=1.0)
+    torch.save({"state_dict": G.state_dict(), "eps": 8 / 255, "step": 5}, run / "generator_ema.pt")
+    (run / "config.json").write_text(json.dumps({"mask_min": 0.3, "vae": ["sd15"], "clip": ["vit_b16_laion"],
+                                                 "face": ["arcface_ir101"]}))
+    out = tmp_path / "heldout"
+    heldout.main(["--checkpoint", str(run / "generator_ema.pt"), "--out", str(out), "--config", "",
+                  f"data_root={str(dataset)!r}", "image_size=64", "num_workers=0", "--batch", "2",
+                  "--upscale-n", "2", "--upscale-batch", "2"])
+    t = pd.read_csv(out / "transfer.csv")
+    assert set(t.model) == {"sd15", "vit_b16_laion", "arcface_ir101", "sdxl_vae", "openai_vit_l14",
+                            "cosface_convnext_nano"}
+    assert set(t.condition) == {"none", "jpeg75", "platform", "jpeg30", "blur", "noisy_upscale"}
+    assert np.allclose(t[t.seen].transfer_vs_seen.dropna(), 1.0)              # seen model vs itself
+    assert {"clean", "generator", "drop", "sanity_ok"} <= set(t.columns)
+    sanity = json.loads((out / "sanity.json").read_text())
+    assert set(sanity) == set(t.model) and all("ok" in v for v in sanity.values())
+    long = pd.read_csv(out / "long.csv")
+    assert set(long.method) == {"clean", "generator"} and long[long.condition == "noisy_upscale"]["index"].nunique() == 2
+
+
+def test_heldout_refuses_trained_models(monkeypatch):
+    from soteria.eval import heldout
+    _tiny_heldout(monkeypatch, heldout)
+    with pytest.raises(ValueError, match="cosface_convnext_nano"):
+        heldout.load_models("cpu", {"vae": ["sd15"], "clip": ["vit_b16_laion"],
+                                    "face": ["arcface_ir101", "cosface_convnext_nano"]})
+
+
+def test_noisy_upscale_same_noise_for_clean_and_cloak():
+    from soteria.eval.heldout import NoisyUpscale
+    nu = NoisyUpscale("cpu", pipe=FakeUpscaler())
+    x = torch.rand(2, 3, 32, 32)
+    a, b = nu(x), nu(x)
+    assert a.shape == x.shape and torch.equal(a, b)                         # reseeded every call
+    assert not torch.allclose(nu(x), nu((x + 0.03).clamp(0, 1)))
+
+
 def test_find_checkpoint(tmp_path):
     inputs = tmp_path / "input"
     with pytest.raises(FileNotFoundError, match="generator_ema.pt"):

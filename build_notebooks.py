@@ -473,3 +473,43 @@ if (EVAL / "edit_check" / "summary.csv").exists():
     display(pd.read_csv(EVAL / "edit_check" / "summary.csv").round(4))
 ''', data=False, gpu=False, requirements=()),
 ])
+
+
+# ---------------------------------------------------------------- 05 held-out
+write("05_heldout.ipynb", [
+    md(r"""
+# 05 · Held-out models and purification
+
+Does the cloak work on models it never trained against, and does it survive
+attempts to wash it off? One cell, ~30 min on a T4 (plus ~3 GB of model
+downloads the first time).
+
+| family | trained on (seen) | held out |
+|---|---|---|
+| editing (VAE) | SD 1.x VAE | SDXL VAE |
+| image understanding | CLIP ViT-B/16 (LAION) | OpenAI CLIP ViT-L/14, OpenAI ViT-B/32, SigLIP B/16 |
+| face identity | ArcFace IR-101 | AdaFace IR-101 (other loss + data), CosFace ConvNeXt (other loss, data and architecture) |
+
+Conditions: none, JPEG q75, messaging-app round trip, **JPEG q30**, **blur**,
+and **noisy upscaling** (Hönig et al., ICLR 2025: noise + Stable Diffusion x4
+upscaler; on 48 images, it is slow). Each held-out model first passes a sanity
+check on clean faces, so a misconfigured model cannot pass for a result.
+
+**Inputs to attach:** the prepared data and the finished 03_train version (or
+the dataset holding it), as for 04. Kaggle: **Save Version → Save & Run All**;
+results land in Output under `soteria/eval/<RUN_NAME>/heldout/`.
+"""),
+    md(PLATFORM_NOTE),
+    cell(EVAL_SETTINGS + r'''
+!python -m soteria.eval.heldout --checkpoint {CKPT} --out {EVAL}/heldout data_root={DATA}
+import json, pandas as pd
+from IPython.display import display
+pd.set_option("display.width", 220)
+t = pd.read_csv(EVAL / "heldout" / "transfer.csv")
+print("SANITY:", json.dumps(json.loads((EVAL / "heldout" / "sanity.json").read_text()), indent=1))
+print("\nclean -> generator per model and condition (lower = better protection):")
+display(t.pivot_table(index=["family", "model", "seen"], columns="condition", values=["clean", "generator"]).round(3))
+print("\nprotection kept vs the seen model of the same family (1.0 = as strong as on the training model):")
+display(t[~t.seen].pivot_table(index=["family", "model"], columns="condition", values="transfer_vs_seen").round(2))
+'''),
+])
