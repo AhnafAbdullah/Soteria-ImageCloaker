@@ -108,6 +108,34 @@ def load_editor(name: str, device):
     return pipe.to(device)
 
 
+def run_edits(editor, xs: torch.Tensor, prompt: str, strength: float, mask: torch.Tensor | None, *,
+              seed: int, steps: int, guidance: float, max_batch: int) -> torch.Tensor:
+    """Edit every image in xs (B, 3, S, S) with the same prompt and the SAME seeded
+    noise per image, in chunks of max_batch. Returns (B, 3, S, S) in [0, 1].
+
+    Inpainting pipelines are given the size explicitly: left alone they resize
+    the input to the model's default (512 for SD 1.5, 1024 for SDXL), which
+    upscales the photo and, with it, smooths the cloak away; img2img pipelines
+    take the size from the image.
+    """
+    size = xs.shape[-1]
+    out = []
+    for j in range(0, len(xs), max_batch):
+        chunk = xs[j:j + max_batch]
+        extra = {}
+        if mask is not None:
+            extra = {"mask_image": mask.expand(len(chunk), -1, -1, -1), "height": size, "width": size}
+        gens = [torch.Generator(xs.device).manual_seed(seed) for _ in range(len(chunk))]
+        out.append(editor(prompt=[prompt] * len(chunk), image=chunk, strength=strength,
+                          num_inference_steps=steps, guidance_scale=guidance,
+                          generator=gens, output_type="pt", **extra).images.float().clamp(0, 1))
+    edits = torch.cat(out).to(xs.device)
+    if edits.shape[-1] != size:              # should not happen now; kept as a guard
+        print(f"  note: editor returned {edits.shape[-1]} px for {size} px input; resized back", flush=True)
+        edits = resize(edits, size)
+    return edits
+
+
 def inpaint_mask(item: dict, size: int) -> torch.Tensor:
     """(1, 1, size, size) mask, 1 = regenerate. Faces: from just below the mouth
     corners down (chin, neck, clothing; never the mouth itself, so the face stays
@@ -222,17 +250,8 @@ def main(argv=None):
                 else:
                     mask = None
                     prompt, strength = PROMPT_SETS[args.prompts][source], args.strength
-                edits = []
-                for j in range(0, len(methods), max_batch):     # same per-item seed in every chunk
-                    chunk = xs[j:j + max_batch]
-                    extra = {"mask_image": mask.expand(len(chunk), -1, -1, -1)} if mask is not None else {}
-                    gens = [torch.Generator(device).manual_seed(args.seed + i) for _ in range(len(chunk))]
-                    edits.append(editor(prompt=[prompt] * len(chunk), image=chunk, strength=strength,
-                                        num_inference_steps=args.steps, guidance_scale=args.guidance,
-                                        generator=gens, output_type="pt", **extra).images.float().clamp(0, 1))
-                edits = torch.cat(edits).to(device)
-                if edits.shape[-1] != size:                       # some pipelines round the size
-                    edits = resize(edits, size)
+                edits = run_edits(editor, xs, prompt, strength, mask, seed=args.seed + i, steps=args.steps,
+                                  guidance=args.guidance, max_batch=max_batch)
                 ref = edits[:1].expand_as(edits)
                 lp = lpips_model(edits * 2 - 1, ref * 2 - 1).flatten()
                 mse = (edits - ref).pow(2).flatten(1).mean(1)

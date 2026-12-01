@@ -409,6 +409,29 @@ def test_edit_check_survives_a_failing_editor(dataset, tmp_path, monkeypatch):
     assert json.loads((out / "settings.json").read_text())["editors_done"] == ["sd15", "sd15_inpaint"]
 
 
+def test_run_edits_keeps_inpainting_at_the_input_size():
+    # Real inpainting pipelines resize to their default (512 / 1024) unless given
+    # height/width; that silently upscaled the cloak. This stand-in does the same.
+    class DefaultSizeInpainter:
+        def __call__(self, prompt, image, generator, output_type, mask_image=None, height=None, width=None, **_):
+            out = F.interpolate(image, size=(height or 512, width or 512), mode="bilinear", align_corners=False)
+            return type("Out", (), {"images": out})()
+
+    xs = torch.rand(3, 3, 96, 96)
+    mask = torch.ones(1, 1, 96, 96)
+    kw = dict(prompt="p", strength=0.99, seed=1, steps=2, guidance=7.5, max_batch=2)
+    assert edit.run_edits(DefaultSizeInpainter(), xs, mask=mask, **kw).shape == (3, 3, 96, 96)
+    # img2img (no mask) gets no height/width: those pipelines take the size from the image.
+    seen = {}
+
+    class Img2Img:
+        def __call__(self, prompt, image, generator, output_type, **kwargs):
+            seen.update(kwargs)
+            return type("Out", (), {"images": image})()
+    edit.run_edits(Img2Img(), xs, mask=None, **kw)
+    assert "height" not in seen and "mask_image" not in seen
+
+
 def test_inpaint_mask_covers_below_the_mouth():
     face = {"image": torch.zeros(3, 256, 256), "has_face": True,
             "landmarks": torch.tensor([[95., 118.], [161., 118.], [128., 150.], [101., 183.], [155., 183.]])}
