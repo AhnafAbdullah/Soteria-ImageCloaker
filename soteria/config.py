@@ -71,6 +71,10 @@ class Config:
     grad_clip: float = 1.0
     ema_decay: float = 0.999
     amp: bool = True
+    # Fine-tuning: a generator checkpoint (generator_ema.pt or last.pt) whose
+    # weights start a NEW run (step 0, fresh optimiser). Ignored when out_dir
+    # already has last.pt, which is then resumed as usual.
+    init_from: str = ""
 
     # Bookkeeping
     log_every: int = 50

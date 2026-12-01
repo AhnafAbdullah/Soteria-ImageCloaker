@@ -89,7 +89,60 @@ def run_cloak(img: Image.Image, max_side: int) -> tuple[Image.Image, Image.Image
                                "psnr_db": round(float(psnr), 1)}
 
 
-def save_output(img: Image.Image) -> str:
+# ---------------------------------------------------------- rights notice
+# Machine-readable "do not edit / do not mine" statement, written into the PNG
+# as standard XMP. It is invisible and carries nothing about the person or the
+# camera (no names, no GPS). It is a rights statement, not a technical block:
+# many platforms strip metadata, and AI services generally do not show it to
+# their models. Fields:
+#   plus:DataMining       PLUS / IPTC Photo Metadata 2023.1+, value DMI-PROHIBITED
+#                         ("Prohibited"; vocabulary prefix per ExifTool's PLUS table)
+#   plus:OtherConstraints the notice in words (IPTC 2023.1+, lang-alt)
+#   xmpRights:UsageTerms  the same notice, for tools that only read Adobe's rights schema
+#   xmpRights:Marked      True = rights-managed
+RIGHTS_NOTICE = {
+    "x-default": "This photo was shared by its owner. The person shown does not authorise anyone to edit, "
+                 "alter or manipulate it in any way, including with AI tools, or to use it for AI training, "
+                 "face recognition or any other data mining.",
+    "ur": "یہ تصویر اس کے مالک نے شیئر کی ہے۔ تصویر میں موجود شخص کسی کو بھی اسے کسی بھی طرح ایڈٹ کرنے، "
+          "بدلنے یا اس میں ہیرا پھیری کرنے کی اجازت نہیں دیتا، بشمول اے آئی ٹولز کے، اور نہ ہی اسے اے آئی کی "
+          "تربیت، چہرہ شناسی یا کسی اور ڈیٹا مائننگ کے لیے استعمال کرنے کی۔",
+}
+PLUS_NS = "http://ns.useplus.org/ldf/xmp/1.0/"
+DMI_PROHIBITED = "http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED"
+
+
+def rights_xmp() -> str:
+    from xml.sax.saxutils import escape
+
+    alt = "".join(f'<rdf:li xml:lang="{lang}">{escape(text)}</rdf:li>' for lang, text in RIGHTS_NOTICE.items())
+    return (
+        '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        f'<rdf:Description rdf:about="" xmlns:plus="{PLUS_NS}" '
+        'xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/" '
+        f'plus:DataMining="{DMI_PROHIBITED}" xmpRights:Marked="True">'
+        f'<plus:OtherConstraints><rdf:Alt>{alt}</rdf:Alt></plus:OtherConstraints>'
+        f'<xmpRights:UsageTerms><rdf:Alt>{alt}</rdf:Alt></xmpRights:UsageTerms>'
+        '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
+    )
+
+
+def png_bytes(img: Image.Image, rights_notice: bool = True) -> bytes:
+    """The output PNG: no EXIF/GPS, optionally the rights notice as XMP."""
+    from PIL.PngImagePlugin import PngInfo
+
+    info = None
+    if rights_notice:
+        info = PngInfo()
+        info.add_itxt("XML:com.adobe.xmp", rights_xmp())
+        info.add_text("Disclaimer", RIGHTS_NOTICE["x-default"])      # standard PNG keyword, shown by more viewers
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", pnginfo=info)
+    return buf.getvalue()
+
+
+def save_output(img: Image.Image, rights_notice: bool = True) -> str:
     """A unique file per request (never a shared name), old ones cleaned up."""
     now = time.time()
     for f in OUT_DIR.glob("*.png"):
@@ -97,7 +150,7 @@ def save_output(img: Image.Image) -> str:
             f.unlink(missing_ok=True)
     fd, path = tempfile.mkstemp(prefix="soteria_protected_", suffix=".png", dir=OUT_DIR)
     with os.fdopen(fd, "wb") as f:
-        img.save(f, format="PNG")
+        f.write(png_bytes(img, rights_notice))
     return path
 
 
@@ -114,6 +167,7 @@ T = {
         "sizes": ["512 px: strongest against AI editors (tested)", "1080 px: social-media size",
                   "1600 px", f"Original size (up to {MAX_SIDE} px)"],
         "button": "Protect photo", "slider": "Before / after (drag the slider)",
+        "notice": "Embed a \"not authorised to edit\" notice in the file's metadata (invisible)",
         "download": "Download the protected photo (PNG)",
         "stats": "Done in {seconds} s · {width}×{height} px · PSNR {psnr_db} dB (higher = closer to the original)",
         "empty": "Please upload a photo first.", "bad": "That file is not a readable image.",
@@ -128,10 +182,14 @@ T = {
             "the cloak. Use it as one layer of protection, not the only one.\n"
             "- **On close inspection the cloak is visible**, mostly as slightly rougher skin texture. "
             "Compare with the slider before you share.\n"
+            "- **Rights notice (optional, on by default):** the file carries a standard, machine-readable "
+            "statement (IPTC/PLUS \"data mining prohibited\" plus your \"not authorised to edit\" notice in "
+            "English and Urdu). It is invisible and contains nothing about you. It is a rights statement, "
+            "not a technical block: many platforms strip metadata when you upload.\n"
             "- **Privacy:** photos are not stored. Temporary files are deleted automatically within about "
-            "an hour, and the output carries no metadata (EXIF, GPS).\n"
-            "- **API:** `POST /api/cloak` with a `file` field (and optional `max_side`) returns the "
-            "protected PNG."
+            "an hour, and the output carries no camera or location data (EXIF, GPS).\n"
+            "- **API:** `POST /api/cloak` with a `file` field (optional `max_side`, `rights_notice`) returns "
+            "the protected PNG."
         ),
     },
     "ur": {
@@ -143,6 +201,7 @@ T = {
         "sizes": ["512 پکسل: اے آئی ایڈیٹرز کے خلاف سب سے مضبوط (آزمودہ)", "1080 پکسل: سوشل میڈیا کا سائز",
                   "1600 پکسل", f"اصل سائز ({MAX_SIDE} پکسل تک)"],
         "button": "تصویر محفوظ کریں", "slider": "پہلے / بعد (سلائیڈر کھینچیں)",
+        "notice": "فائل کے میٹا ڈیٹا میں \"ایڈٹ کرنے کی اجازت نہیں\" کا نوٹس شامل کریں (نظر نہیں آتا)",
         "download": "محفوظ تصویر ڈاؤن لوڈ کریں (PNG)",
         "stats": "{seconds} سیکنڈ میں مکمل · {width}×{height} پکسل · PSNR {psnr_db} dB (زیادہ = اصل کے قریب)",
         "empty": "براہ کرم پہلے تصویر اپ لوڈ کریں۔", "bad": "یہ فائل قابلِ پڑھائی تصویر نہیں ہے۔",
@@ -157,9 +216,14 @@ T = {
             "اسے تحفظ کی ایک تہہ سمجھیں، واحد تحفظ نہیں۔\n"
             "- **غور سے دیکھنے پر کلوک نظر آتا ہے**، زیادہ تر جلد کی ہلکی سی کھردری ساخت کی صورت میں۔ "
             "شیئر کرنے سے پہلے سلائیڈر سے موازنہ کر لیں۔\n"
+            "- **حقوق کا نوٹس (اختیاری، پہلے سے آن):** فائل میں ایک معیاری، مشین کے پڑھنے کے قابل بیان شامل ہوتا "
+            "ہے (IPTC/PLUS \"ڈیٹا مائننگ ممنوع\" اور انگریزی و اردو میں \"ایڈٹ کرنے کی اجازت نہیں\" کا نوٹس)۔ یہ "
+            "نظر نہیں آتا اور اس میں آپ کے بارے میں کچھ نہیں ہوتا۔ یہ حقوق کا بیان ہے، تکنیکی رکاوٹ نہیں: بہت سے "
+            "پلیٹ فارم اپ لوڈ کرتے وقت میٹا ڈیٹا ہٹا دیتے ہیں۔\n"
             "- **رازداری:** تصاویر محفوظ نہیں کی جاتیں۔ عارضی فائلیں تقریباً ایک گھنٹے میں خود بخود حذف ہو "
-            "جاتی ہیں، اور نتیجے میں کوئی میٹا ڈیٹا (EXIF، GPS) شامل نہیں ہوتا۔\n"
-            "- **API:** `POST /api/cloak` پر `file` فیلڈ (اور اختیاری `max_side`) بھیجیں، محفوظ PNG واپس ملے گی۔"
+            "جاتی ہیں، اور نتیجے میں کیمرے یا مقام کا کوئی ڈیٹا (EXIF، GPS) شامل نہیں ہوتا۔\n"
+            "- **API:** `POST /api/cloak` پر `file` فیلڈ (اختیاری `max_side`، `rights_notice`) بھیجیں، محفوظ PNG "
+            "واپس ملے گی۔"
         ),
     },
 }
@@ -181,19 +245,20 @@ CSS = """
 HEAD = '<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu&display=swap" rel="stylesheet">'
 
 
-def protect(img, max_side, lang):
+def protect(img, max_side, lang, rights_notice=True):
     t = T[lang or "en"]
     if img is None:
         raise gr.Error(t["empty"])
     original, cloaked, stats = run_cloak(img, max_side or DEFAULT_SIZE)
-    return (original, cloaked), save_output(cloaked), rtl(t["stats"].format(**stats), lang)
+    return (original, cloaked), save_output(cloaked, bool(rights_notice)), rtl(t["stats"].format(**stats), lang)
 
 
 def switch_language(lang):
     t = T[lang]
     return (rtl(t["title"], lang), rtl(t["intro"], lang), gr.update(label=t["image"]),
-            gr.update(label=t["size"], choices=size_choices(lang)), gr.update(value=t["button"]),
-            gr.update(label=t["slider"]), gr.update(label=t["download"]), rtl(t["about"], lang), "")
+            gr.update(label=t["size"], choices=size_choices(lang)), gr.update(label=t["notice"]),
+            gr.update(value=t["button"]), gr.update(label=t["slider"]), gr.update(label=t["download"]),
+            rtl(t["about"], lang), "")
 
 
 with gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S)) as demo:
@@ -204,6 +269,7 @@ with gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S)) as demo:
         with gr.Column():
             image = gr.Image(type="pil", label=T["en"]["image"], sources=["upload", "clipboard"], height=420)
             size = gr.Dropdown(size_choices("en"), value=DEFAULT_SIZE, label=T["en"]["size"])
+            notice = gr.Checkbox(value=True, label=T["en"]["notice"])
             button = gr.Button(T["en"]["button"], variant="primary")
         with gr.Column():
             slider = gr.ImageSlider(type="pil", label=T["en"]["slider"], height=420)
@@ -211,8 +277,9 @@ with gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S)) as demo:
             download = gr.File(label=T["en"]["download"])
     about = gr.Markdown(T["en"]["about"])
 
-    button.click(protect, [image, size, lang], [slider, download, stats], api_name="cloak", concurrency_limit=1)
-    lang.change(switch_language, lang, [title, intro, image, size, button, slider, download, about, stats],
+    button.click(protect, [image, size, lang, notice], [slider, download, stats], api_name="cloak",
+                 concurrency_limit=1)
+    lang.change(switch_language, lang, [title, intro, image, size, notice, button, slider, download, about, stats],
                 api_name=False)
 
 
@@ -229,7 +296,8 @@ def health():
 @api.post("/api/cloak", response_class=Response,
           responses={200: {"content": {"image/png": {}}, "description": "the protected photo"}})
 def cloak_api(file: UploadFile = File(...),
-              max_side: int = Query(DEFAULT_SIZE, ge=64, le=MAX_SIDE, description="longest side of the output")):
+              max_side: int = Query(DEFAULT_SIZE, ge=64, le=MAX_SIDE, description="longest side of the output"),
+              rights_notice: bool = Query(True, description="embed the 'not authorised to edit' XMP notice")):
     data = file.file.read(MAX_UPLOAD_MB * 2**20 + 1)
     if len(data) > MAX_UPLOAD_MB * 2**20:
         raise HTTPException(413, f"image larger than {MAX_UPLOAD_MB} MB")
@@ -239,9 +307,7 @@ def cloak_api(file: UploadFile = File(...),
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(400, "not a readable image")
     _, cloaked, stats = run_cloak(img, max_side)
-    buf = io.BytesIO()
-    cloaked.save(buf, format="PNG")
-    return Response(buf.getvalue(), media_type="image/png",
+    return Response(png_bytes(cloaked, rights_notice), media_type="image/png",
                     headers={"X-Soteria-Seconds": str(stats["seconds"]), "X-Soteria-PSNR": str(stats["psnr_db"])})
 
 

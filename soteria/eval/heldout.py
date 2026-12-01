@@ -111,17 +111,23 @@ class NoisyUpscale:
 
 
 def load_models(device, trained: dict) -> dict[str, list]:
-    """Seen + held-out surrogates by family, with .key and .seen set."""
-    trained_keys = {k for fam in ("vae", "clip", "face") for k in trained.get(fam, [])}
-    clash = {name for name, (_, reg) in HELDOUT.items() if reg in trained_keys}
-    if clash:
-        raise ValueError(f"'held-out' models were trained against in this run: {sorted(clash)}")
+    """Seen + held-out surrogates by family, with .key and .seen set.
+
+    Seen = every surrogate the run trained against (its config.json). A model
+    from HELDOUT that the run trained against (e.g. the SDXL VAE after the
+    SD1.5 + SDXL fine-tune) is reported as seen, never as held-out.
+    """
     out = {"vae": [], "clip": [], "face": []}
-    for fam, key in SEEN.items():
-        m = REGISTRY[key]().freeze().to(device)
-        m.key, m.seen = key, True
-        out[fam].append(m)
-    for name, (make, _) in HELDOUT.items():
+    for fam in out:
+        for key in trained.get(fam) or [SEEN[fam]]:
+            m = REGISTRY[key]().freeze().to(device)
+            m.key, m.seen = key, True
+            out[fam].append(m)
+    trained_keys = {m.key for ms in out.values() for m in ms}
+    for name, (make, reg) in HELDOUT.items():
+        if reg in trained_keys:
+            print(f"[seen] {name} was trained against in this run; reported as '{reg}' (seen), not held-out")
+            continue
         try:
             m = make().freeze().to(device)
         except Exception as e:                       # one bad download must not sink the whole run
@@ -255,9 +261,11 @@ def write_tables(long: list[dict], checks: dict, out: Path) -> None:
     summary["drop"] = summary["clean"] - summary["generator"]
     summary.to_csv(out / "summary.csv", index=False)
 
-    seen_drop = summary[summary.seen].set_index(["family", "condition"])["drop"]
-    summary["transfer_vs_seen"] = [r["drop"] / seen_drop[(r["family"], r["condition"])]
-                                   if abs(seen_drop[(r["family"], r["condition"])]) > 1e-6 else float("nan")
+    # Reference: the family's main training model (SEEN), even if the run trained on more than one.
+    ref = summary[summary.model == summary.family.map(SEEN)].set_index(["family", "condition"])["drop"]
+    summary["transfer_vs_seen"] = [r["drop"] / ref[(r["family"], r["condition"])]
+                                   if (r["family"], r["condition"]) in ref.index
+                                   and abs(ref[(r["family"], r["condition"])]) > 1e-6 else float("nan")
                                    for _, r in summary.iterrows()]
     summary["sanity_ok"] = [checks[m]["ok"] for m in summary.model]
     summary.to_csv(out / "transfer.csv", index=False)

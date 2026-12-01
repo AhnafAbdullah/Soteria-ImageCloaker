@@ -66,7 +66,7 @@ def atomic_save(obj, path: Path):
 # Keys that may differ between sessions of one run. Anything else changing on
 # resume (loss weights, floors, eps, surrogates, ...) would silently splice two
 # different experiments into one checkpoint, so it is refused.
-RESUMABLE_KEYS = {"steps", "budget_min", "log_every", "val_every", "ckpt_every", "num_workers",
+RESUMABLE_KEYS = {"steps", "budget_min", "log_every", "val_every", "ckpt_every", "num_workers", "init_from",
                   "data_root", "out_dir"}
 
 
@@ -157,6 +157,10 @@ def main(argv=None):
     eot = EOT(cfg)
 
     G = CloakGenerator(cfg.eps).to(device)
+    if cfg.init_from and not (out_dir / "last.pt").exists():
+        init = torch.load(cfg.init_from, map_location=device, weights_only=False)
+        G.load_state_dict(init.get("state_dict") or init.get("ema"))   # generator_ema.pt or last.pt
+        print(f"initialised from {cfg.init_from} (its step {init.get('step')})")
     ema = copy.deepcopy(G).eval().requires_grad_(False)
     opt = torch.optim.AdamW([
         {"params": G.encoder_parameters(), "lr": cfg.lr * cfg.encoder_lr_mult},

@@ -67,6 +67,36 @@ def test_health_and_cloak(app_module):
                        files={"file": ("p.jpg", jpeg(0), "image/jpeg")}).status_code == 422
 
 
+def test_rights_notice_metadata(app_module):
+    import xml.etree.ElementTree as ET
+    client = TestClient(app_module.app)
+    r = client.post("/api/cloak", params={"max_side": 100}, files={"file": ("p.jpg", jpeg(1, gps=True), "image/jpeg")})
+    out = Image.open(io.BytesIO(r.content))
+    xmp = out.info["XML:com.adobe.xmp"]
+    root = ET.fromstring(xmp[xmp.index("<x:xmpmeta"):xmp.index("</x:xmpmeta>") + len("</x:xmpmeta>")])  # well-formed
+    ns = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "plus": "http://ns.useplus.org/ldf/xmp/1.0/",
+          "xmpRights": "http://ns.adobe.com/xap/1.0/rights/"}
+    desc = root.find("rdf:RDF/rdf:Description", ns)
+    assert desc.get(f"{{{ns['plus']}}}DataMining") == "http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED"
+    langs = {li.get("{http://www.w3.org/XML/1998/namespace}lang"): li.text
+             for li in desc.findall("plus:OtherConstraints/rdf:Alt/rdf:li", ns)}
+    assert set(langs) == {"x-default", "ur"} and "not authorise" in langs["x-default"]
+    assert desc.find("xmpRights:UsageTerms", ns) is not None
+    assert "not authorise" in out.info["Disclaimer"]
+    assert not dict(out.getexif())                                     # still no EXIF / GPS
+    r = client.post("/api/cloak", params={"max_side": 100, "rights_notice": False},
+                    files={"file": ("p.jpg", jpeg(1), "image/jpeg")})
+    plain = Image.open(io.BytesIO(r.content))
+    assert "XML:com.adobe.xmp" not in plain.info and "Disclaimer" not in plain.info
+
+
+def test_ui_download_has_notice_only_when_ticked(app_module):
+    img = Image.new("RGB", (64, 64), "white")
+    with_notice = Image.open(app_module.save_output(img, True))
+    without = Image.open(app_module.save_output(img, False))
+    assert "XML:com.adobe.xmp" in with_notice.info and "XML:com.adobe.xmp" not in without.info
+
+
 def test_concurrent_users_get_their_own_photo(app_module):
     client = TestClient(app_module.app)
     photos = [jpeg(seed) for seed in range(6)]

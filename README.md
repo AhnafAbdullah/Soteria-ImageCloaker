@@ -6,7 +6,7 @@ Diffusion VAE encoder (editors), CLIP (semantics / VLMs) and ArcFace (identity).
 Training uses EOT augmentation that includes real JPEG and messaging-app
 round trips. Proposal: `i233012_i233018_Project_Proposal.pdf`.
 
-**Results: [`docs/RESULTS.md`](docs/RESULTS.md).** In short: 16 ms per image
+**Results: [`docs/RESULTS.md`](docs/RESULTS.md). Next steps: [`docs/HANDOFF.md`](docs/HANDOFF.md).** In short: 16 ms per image
 on a T4 (per-image PGD: 25 s); protection survives JPEG and messaging-app
 compression; identity protection transfers to unseen face models; editing
 protection works on Stable Diffusion 1.x at 512 px but not on SDXL; noisy
@@ -24,6 +24,8 @@ upscaling removes most of it.
 | `colab/03_train.ipynb` | 300-step smoke run (measures speed, projects the main run), progress viewer, main 18k-step run at batch 8 (resumable) | ~20 min + ~10 GPU-h (measured: 4.05 img/s on a T4) |
 | `colab/04_eval.ipynb` | trained generator: protection + quality on all 400 eval images under 6 post-processing conditions, speed, and the SD edit check with cloaks made at 512 px | ~1 h |
 | `colab/05_heldout.ipynb` | transfer to held-out models (SDXL VAE, OpenAI CLIP L/14 + B/32, SigLIP, AdaFace, CosFace) and purification (JPEG q30, blur, noisy upscaling) | ~30 min |
+| `colab/03b_finetune.ipynb` | fine-tune the trained generator with the SD1.5 + SDXL VAEs (starts from `base_256`) | ~5 h |
+| `colab/06_final.ipynb` | base vs fine-tune: protection against both VAEs, quality, and edits by SD1.5 img2img, SDXL img2img and SD1.5 inpainting; prints which to deploy | ~2 h |
 | `demo/app.py` | the web demo (English / Urdu) and REST API; `demo/build_space.py` packages it for a Hugging Face Space (see `demo/README.md`) | ~1 s per photo on CPU |
 
 Every code cell is self-contained: it detects Colab or Kaggle, pulls the

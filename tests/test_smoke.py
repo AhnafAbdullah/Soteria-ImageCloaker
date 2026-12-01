@@ -350,17 +350,77 @@ def test_find_input_dir(tmp_path):
 
 
 class FakeEditor:
-    """Stand-in for SD img2img: blur plus noise drawn from each item's generator."""
+    """Stand-in for SD img2img / inpainting: blur plus noise from each item's generator.
+    With a mask, only the masked region changes (like inpainting)."""
 
-    def __call__(self, prompt, image, generator, output_type, **_):
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, prompt, image, generator, output_type, mask_image=None, **_):
         assert output_type == "pt" and len(prompt) == len(generator) == image.shape[0]
+        self.calls.append({"batch": image.shape[0], "mask": mask_image is not None})
         noise = torch.stack([torch.randn(image.shape[1:], generator=g) for g in generator])
         out = F.avg_pool2d(image, 3, 1, 1) + 0.05 * noise
+        if mask_image is not None:
+            assert mask_image.shape[0] == image.shape[0] and mask_image.shape[-2:] == image.shape[-2:]
+            out = image * (1 - mask_image) + out * mask_image
         return type("Out", (), {"images": out.clamp(0, 1)})()
 
 
+def test_edit_check_multiple_editors(dataset, tmp_path, monkeypatch):
+    fakes = {}
+    monkeypatch.setattr(edit, "load_editor", lambda name, device: fakes.setdefault(name, FakeEditor()))
+    monkeypatch.setattr(edit, "load_surrogates", tiny_surrogates)
+    monkeypatch.setattr(edit, "load_lpips", lambda device: TinyLPIPS().to(device))
+    pgd_root, out = tmp_path / "pgd", tmp_path / "edit"
+    (pgd_root / "eps8" / "images").mkdir(parents=True)
+    for i in range(2):
+        Image.fromarray(np.random.default_rng(i).integers(0, 255, (64, 64, 3), dtype=np.uint8)).save(
+            pgd_root / "eps8" / "images" / f"{i:05d}.png")
+    edit.main(["--config", "", f"data_root={str(dataset)!r}", "image_size=64",
+               "--pgd-root", str(pgd_root), "--out", str(out), "--runs", "pgd8",
+               "--editors", "sd15", "sdxl", "sd15_inpaint", "--sizes", "64", "--xl-sizes", "96"])
+    df = pd.read_csv(out / "metrics.csv")
+    assert set(df.editor) == {"sd15", "sdxl", "sd15_inpaint"}
+    assert set(df[df.editor == "sdxl"]["size"]) == {96} and set(df[df.editor == "sd15"]["size"]) == {64}
+    assert len(df) == 3 * 2 * 4                                      # editors x images x methods
+    assert all(c["batch"] <= 2 for c in fakes["sdxl"].calls)         # SDXL runs in chunks of 2
+    assert all(c["mask"] for c in fakes["sd15_inpaint"].calls) and not any(c["mask"] for c in fakes["sd15"].calls)
+    same = df.method.isin(["clean", "clean_again"])
+    assert (df[same].lpips_vs_clean_edit == 0).all()                 # chunking keeps per-item seeds equal
+    for name in ("grid_64.png", "grid_sdxl_96.png", "grid_sd15_inpaint_64.png"):
+        assert (out / name).exists()
+    summary = pd.read_csv(out / "summary.csv")
+    assert {"editor", "size", "method", "native"} <= set(summary.columns)
+
+
+def test_edit_check_survives_a_failing_editor(dataset, tmp_path, monkeypatch):
+    def loader(name, device):
+        if name == "sdxl":
+            raise torch.OutOfMemoryError("CUDA out of memory (simulated)")
+        return FakeEditor()
+    monkeypatch.setattr(edit, "load_editor", loader)
+    monkeypatch.setattr(edit, "load_surrogates", tiny_surrogates)
+    monkeypatch.setattr(edit, "load_lpips", lambda device: TinyLPIPS().to(device))
+    out = tmp_path / "edit"
+    edit.main(["--config", "", f"data_root={str(dataset)!r}", "image_size=64", "--pgd-root", str(tmp_path),
+               "--runs", "--out", str(out), "--editors", "sd15", "sdxl", "sd15_inpaint", "--sizes", "64"])
+    assert set(pd.read_csv(out / "metrics.csv").editor) == {"sd15", "sd15_inpaint"}
+    assert json.loads((out / "settings.json").read_text())["editors_done"] == ["sd15", "sd15_inpaint"]
+
+
+def test_inpaint_mask_covers_below_the_mouth():
+    face = {"image": torch.zeros(3, 256, 256), "has_face": True,
+            "landmarks": torch.tensor([[95., 118.], [161., 118.], [128., 150.], [101., 183.], [155., 183.]])}
+    m = edit.inpaint_mask(face, 512)
+    first = int(m[0, 0, :, 0].nonzero()[0])
+    assert 0.75 * 512 < first <= 0.8 * 512 and m[..., first:, :].all() and not m[..., :first, :].any()
+    scene = {"image": torch.zeros(3, 256, 256), "has_face": False, "landmarks": torch.full((5, 2), float("nan"))}
+    assert int(edit.inpaint_mask(scene, 100)[0, 0, :, 0].nonzero()[0]) == 60
+
+
 def test_edit_check_runs(cfg, dataset, tmp_path, monkeypatch):
-    monkeypatch.setattr(edit, "load_editor", lambda device: FakeEditor())
+    monkeypatch.setattr(edit, "load_editor", lambda name, device: FakeEditor())
     monkeypatch.setattr(edit, "load_surrogates", tiny_surrogates)
     monkeypatch.setattr(edit, "load_lpips", lambda device: TinyLPIPS().to(device))
     pgd_root, out = tmp_path / "pgd", tmp_path / "edit"
@@ -421,7 +481,7 @@ def test_generator_eval_and_native_edit_check(cfg, dataset, tmp_path, monkeypatc
     assert len(native) == 2 and Image.open(native[0]).size == (128, 128)
 
     # The notebook's next cell: the edit check picks up the 128 px cloaks as native.
-    monkeypatch.setattr(edit, "load_editor", lambda device: FakeEditor())
+    monkeypatch.setattr(edit, "load_editor", lambda name, device: FakeEditor())
     monkeypatch.setattr(edit, "load_surrogates", tiny_surrogates)
     monkeypatch.setattr(edit, "load_lpips", lambda device: TinyLPIPS().to(device))
     edit.main(["--config", "", f"data_root={str(dataset)!r}", "image_size=64", "num_workers=0",
@@ -443,8 +503,9 @@ class FakeUpscaler:
 
 def _tiny_heldout(monkeypatch, heldout):
     from soteria.surrogates import FaceSurrogate
-    monkeypatch.setattr(heldout, "REGISTRY", {"sd15": TinyVAE, "vit_b16_laion": TinyCLIP,
-                                              "arcface_ir101": lambda: FaceSurrogate(TinyFaceNet())})
+    monkeypatch.setattr(heldout, "REGISTRY", {"sd15": TinyVAE, "sdxl": TinyVAE, "vit_b16_laion": TinyCLIP,
+                                              "arcface_ir101": lambda: FaceSurrogate(TinyFaceNet()),
+                                              "cosface_convnext_nano": lambda: FaceSurrogate(TinyFaceNet())})
     monkeypatch.setattr(heldout, "HELDOUT", {
         "sdxl_vae": (TinyVAE, "sdxl"),
         "openai_vit_l14": (TinyCLIP, None),
@@ -481,12 +542,34 @@ def test_heldout_eval(dataset, tmp_path, monkeypatch):
     assert set(long.method) == {"clean", "generator"} and long[long.condition == "noisy_upscale"]["index"].nunique() == 2
 
 
-def test_heldout_refuses_trained_models(monkeypatch):
+def test_heldout_reports_trained_models_as_seen(monkeypatch):
+    # After the SD1.5 + SDXL fine-tune, the SDXL VAE is a training model, not a held-out one.
     from soteria.eval import heldout
     _tiny_heldout(monkeypatch, heldout)
-    with pytest.raises(ValueError, match="cosface_convnext_nano"):
-        heldout.load_models("cpu", {"vae": ["sd15"], "clip": ["vit_b16_laion"],
-                                    "face": ["arcface_ir101", "cosface_convnext_nano"]})
+    models = heldout.load_models("cpu", {"vae": ["sd15", "sdxl"], "clip": ["vit_b16_laion"],
+                                         "face": ["arcface_ir101"]})
+    vae = {m.key: m.seen for m in models["vae"]}
+    assert vae == {"sd15": True, "sdxl": True}                         # no held-out "sdxl_vae" duplicate
+    assert {m.key: m.seen for m in models["face"]} == {"arcface_ir101": True, "cosface_convnext_nano": False}
+
+
+def test_finetune_starts_from_checkpoint(cfg, dataset, tmp_path, monkeypatch):
+    _patch(monkeypatch, train)
+    monkeypatch.setattr(train, "CloakGenerator", lambda eps: CloakGenerator(eps, pretrained=False))
+    base = CloakGenerator(8 / 255, pretrained=False)
+    nn.init.constant_(base.net.segmentation_head[0].bias, 0.123)          # recognisable weights
+    torch.save({"state_dict": base.state_dict(), "eps": 8 / 255, "step": 18000}, tmp_path / "generator_ema.pt")
+    out = tmp_path / "ft"
+    args = ["--config", "", f"data_root={str(dataset)!r}", f"out_dir={str(out)!r}", "image_size=64",
+            "batch_size=2", "num_workers=0", "warmup_steps=1", "log_every=1", "val_every=10", "ckpt_every=10",
+            f"init_from={str(tmp_path / 'generator_ema.pt')!r}", "lr=0.0"]
+    train.main(args + ["steps=2"])
+    ck = torch.load(out / "last.pt", weights_only=False)
+    assert ck["step"] == 2                                                 # a new run, not step 18000
+    bias = ck["G"]["net.segmentation_head.0.bias"]
+    assert torch.allclose(bias, torch.full_like(bias, 0.123))            # lr 0: weights are the loaded ones
+    train.main(args[:-2] + ["init_from='/elsewhere/generator_ema.pt'", "lr=0.0", "steps=3"])   # resume, new path OK
+    assert torch.load(out / "last.pt", weights_only=False)["step"] == 3
 
 
 def test_adaface_backbone_layout():

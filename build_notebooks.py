@@ -513,3 +513,140 @@ print("\nprotection kept vs the seen model of the same family (1.0 = as strong a
 display(t[~t.seen].pivot_table(index=["family", "model"], columns="condition", values="transfer_vs_seen").round(2))
 '''),
 ])
+
+
+# ------------------------------------------------------------- 03b fine-tune
+FT_SETTINGS = r'''
+# ---- this run ----------------------------------------------------------------
+RUN_NAME = "sdxl_ft"                       # the fine-tuned generator's folder
+CONFIG   = "configs/finetune_sdxl.yaml"     # SD1.5 + SDXL VAEs, rebalanced loss, 9000 steps
+BASE     = rt.find_checkpoint(ROOT / "runs" / "base_256")   # the trained generator to start from
+OUT = ROOT / "runs" / RUN_NAME
+rt.restore_run(OUT)                        # Kaggle: continue an earlier saved version attached as input
+print("starting from:", BASE)
+'''
+
+write("03b_finetune.ipynb", [
+    md(r"""
+# 03b · Fine-tune for SDXL editors
+
+The trained generator (`base_256`) protects against Stable Diffusion 1.x but not
+SDXL: its effect on the SDXL VAE was ~0 (05_heldout). This fine-tunes it with
+**both VAEs (SD 1.5 + SDXL)** in the training ensemble, starting from its weights:
+9,000 steps, ~5 h on a T4, same rebalanced loss (`configs/finetune_sdxl.yaml`).
+
+**Inputs to attach:** the prepared data (01_data output or the shared dataset)
+and the **base_256 training output** (the 03_train version, or the dataset made
+from it); the cell finds `runs/base_256/generator_ema.pt` there.
+**Kaggle:** GPU T4 x2, Internet On, then **Save Version → Save & Run All**. The run
+stops itself before the 12 h limit and saves; if it does not finish, attach this
+version's output as well and Save & Run All again: it resumes.
+
+Check the log after a few minutes: `initialised from ... (its step 18000)` and
+`step=` lines with `img_per_s` around 4 and `surrogates=` alternating
+`sd15` / `sdxl`.
+"""),
+    md(PLATFORM_NOTE),
+    cell(FT_SETTINGS + r'''
+BUDGET_MIN = rt.session_budget_min()
+print(f"training for up to {BUDGET_MIN} min this session, then saving")
+!python -m soteria.train --config {CONFIG} out_dir={OUT} data_root={DATA} budget_min={BUDGET_MIN} init_from={BASE}
+print((OUT / "status.json").read_text() if (OUT / "status.json").exists() else "no status written")
+'''),
+    cell(r'''
+# ---- progress (no GPU needed) ---------------------------------------------------
+RUN_NAME = "sdxl_ft"
+OUT = ROOT / "runs" / RUN_NAME
+rt.restore_run(OUT)
+import json, pandas as pd
+from IPython.display import display
+if (OUT / "status.json").exists():
+    print(json.dumps({k: v for k, v in json.loads((OUT / "status.json").read_text()).items() if k != "last_val"}, indent=1))
+if (OUT / "val.csv").exists():
+    val = pd.read_csv(OUT / "val.csv")
+    display(val[["step"] + [c for c in val if c.startswith("jpeg75/") and not c.endswith("_shift")] + ["lpips"]].round(4))
+''', data=False, gpu=False, requirements=()),
+])
+
+
+# ---------------------------------------------------------- 06 final compare
+FINAL_SETTINGS = r'''
+# ---- the two generators ----------------------------------------------------------
+BASE_CKPT = rt.find_checkpoint(ROOT / "runs" / "base_256")    # trained on SD1.5 only
+FT_CKPT   = rt.find_checkpoint(ROOT / "runs" / "sdxl_ft")     # fine-tuned on SD1.5 + SDXL
+FINAL = ROOT / "final"
+print("base:", BASE_CKPT, "\nfine-tuned:", FT_CKPT)
+'''
+
+write("06_final.ipynb", [
+    md(r"""
+# 06 · Final comparison: base vs SDXL fine-tune
+
+Decides which generator to deploy, and produces the demo's evidence.
+
+1. **Protection, quality, speed** for both generators on the 400 held-out images
+   (~30 min). Both are scored against **both** VAEs (SD 1.5 and SDXL), CLIP and
+   ArcFace, after JPEG / resize / messaging-app conditions.
+2. **Edit check** (~60 min): 16 images edited by **SD 1.5 img2img** (512 px),
+   **SDXL img2img** (768 px) and **SD 1.5 inpainting** (512 px; regenerates the
+   region below the face with a harmless prompt, the mechanism "undress" tools
+   use), for clean, random noise and both generators. Cloaks are made at each
+   editor's size.
+3. **Results and the decision** (no GPU).
+
+**Inputs to attach:** the prepared data, the base_256 training output and the
+sdxl_ft (03b) output. **Kaggle:** GPU T4 x2, Internet On, **Save & Run All**
+(~1.5–2 h). Results: Output → `soteria/final/`.
+"""),
+    md(PLATFORM_NOTE),
+    cell(FINAL_SETTINGS + r'''
+VAES = "vae=['sd15','sdxl']"                # score both VAEs for both generators
+for name, ckpt in (("base_256", BASE_CKPT), ("sdxl_ft", FT_CKPT)):
+    print(f"\n===== {name} =====")
+    get_ipython().system(f'python -m soteria.eval.generator --checkpoint {ckpt} --out {FINAL}/{name} '
+                         f'--edit-sizes 512 768 data_root={DATA} "{VAES}"')
+'''),
+    cell(FINAL_SETTINGS + r'''
+!python -m soteria.eval.edit data_root={DATA} --pgd-root {FINAL} --runs base={FINAL}/base_256/cloaks finetuned={FINAL}/sdxl_ft/cloaks --editors sd15 sdxl sd15_inpaint --sizes 512 --xl-sizes 768 --out {FINAL}/edit_check
+from IPython.display import Image as Show, display
+for f in ("grid_512.png", "grid_sdxl_768.png", "grid_sd15_inpaint_512.png"):
+    if (FINAL / "edit_check" / f).exists():
+        print(f, "| columns: clean input | edit of clean, clean_again, random8, base, finetuned")
+        display(Show(str(FINAL / "edit_check" / f), width=900))
+'''),
+    cell(r'''
+# ---- results and the decision ------------------------------------------------------
+FINAL = ROOT / "final"
+import json, pandas as pd
+from IPython.display import display
+pd.set_option("display.width", 220)
+rows = {}
+for name in ("base_256", "sdxl_ft"):
+    s = pd.read_csv(FINAL / name / "summary.csv", index_col=[0, 1])
+    for method in ("clean", "generator"):
+        key = "clean" if method == "clean" else name
+        r = s.loc[(method, "all")]
+        rows[key] = {c: r[c] for c in s.columns if c.startswith(("jpeg75/", "platform/")) and not c.endswith("_shift")}
+        if method == "generator":
+            rows[key].update(psnr=r["psnr"], lpips=r["lpips"])
+print("PROTECTION after JPEG q75 / messaging app (lower = better), and quality:")
+table = pd.DataFrame(rows).T
+display(table.round(4))
+if (FINAL / "edit_check" / "summary.csv").exists():
+    e = pd.read_csv(FINAL / "edit_check" / "summary.csv")
+    print("EDIT CHECK (higher lpips_vs_clean_edit / lower id_cos = more disruption):")
+    display(e.pivot_table(index="method", columns="editor", values=["lpips_vs_clean_edit", "id_cos"]).round(3))
+
+# Decision: deploy the fine-tune if it protects SDXL clearly better, keeps SD1.5
+# protection, and stays within the quality budget.
+b, f, c = rows["base_256"], rows["sdxl_ft"], rows["clean"]
+sdxl_gain = (b["jpeg75/sdxl_ratio"] - f["jpeg75/sdxl_ratio"])
+sd15_loss = (f["jpeg75/sd15_ratio"] - b["jpeg75/sd15_ratio"])
+ok = sdxl_gain > 0.03 and sd15_loss < 0.03 and f["lpips"] <= 0.05
+print(f"\nSDXL VAE ratio: clean {c['jpeg75/sdxl_ratio']:.3f}, base {b['jpeg75/sdxl_ratio']:.3f}, fine-tuned {f['jpeg75/sdxl_ratio']:.3f}")
+print(f"SD1.5 VAE ratio: clean {c['jpeg75/sd15_ratio']:.3f}, base {b['jpeg75/sd15_ratio']:.3f}, fine-tuned {f['jpeg75/sd15_ratio']:.3f}")
+print(f"fine-tuned LPIPS {f['lpips']:.4f} (budget 0.05)")
+print("\nDECISION:", "deploy sdxl_ft (python demo/build_space.py --checkpoint <sdxl_ft generator_ema.pt>)" if ok
+      else "keep base_256 (the fine-tune did not clearly help SDXL without costing SD1.5 or quality)")
+''', data=False, gpu=False, requirements=()),
+])

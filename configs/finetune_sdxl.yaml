@@ -1,0 +1,37 @@
+# Fine-tune the trained base_256 generator to also protect against SDXL-based
+# editors. The base generator did not transfer to the SDXL VAE at all (05_heldout:
+# -0.10 to 0.16 of its SD1.5 effect), so SDXL's VAE joins the training ensemble.
+# One VAE is sampled per step, so each gets about half of the 9,000 steps.
+# Start it with init_from=<base_256 generator_ema.pt> (03b_finetune does this).
+# ~9000 x 8 images / 4.05 img/s = ~5 h on a Kaggle T4.
+image_size: 256
+eps: 0.03137          # 8/255
+mask_min: 0.3
+
+vae: [sd15, sdxl]
+clip: [vit_b16_laion]
+face: [arcface_ir101]
+ghost_std: 0.03
+
+# Same loss as base_256 (rebalanced).
+w_vae: 4.0
+w_clip: 1.0
+w_face: 1.0
+clip_floor: 0.3
+face_floor: -0.1
+w_lpips: 10.0
+lpips_budget: 0.05
+
+batch_size: 8
+steps: 9000
+lr: 1.0e-4            # half the base rate: starting from a trained generator
+warmup_steps: 200
+curriculum_frac: 0.02 # already trained under full augmentation; ramp it back up quickly
+
+log_every: 50
+val_every: 500
+ckpt_every: 500
+budget_min: 330
+
+data_root: /content/data/prepared
+out_dir: /content/drive/MyDrive/soteria/runs/sdxl_ft
