@@ -6,6 +6,12 @@ Diffusion VAE encoder (editors), CLIP (semantics / VLMs) and ArcFace (identity).
 Training uses EOT augmentation that includes real JPEG and messaging-app
 round trips. Proposal: `i233012_i233018_Project_Proposal.pdf`.
 
+**Results: [`docs/RESULTS.md`](docs/RESULTS.md).** In short: 16 ms per image
+on a T4 (per-image PGD: 25 s); protection survives JPEG and messaging-app
+compression; identity protection transfers to unseen face models; editing
+protection works on Stable Diffusion 1.x at 512 px but not on SDXL; noisy
+upscaling removes most of it.
+
 **Random seed: `42`**, applied everywhere through `soteria.config.seed_everything`.
 
 ## Run order (Colab or Kaggle, T4)
@@ -84,10 +90,10 @@ they are reported as "unseen pipeline, seen encoder".
 
 ## Known gaps (planned next)
 
-- Evaluation against held-out models (FaceNet, SigLIP, OpenAI ViT-L/14, other
-  VAEs), purification attacks, SSIM and the human perceptibility study are not
-  done yet. `soteria/eval/` covers the surrogates under JPEG / resize /
-  messaging-app conditions, speed, and the SD1.5 img2img edit check.
+- Not evaluated yet (see `docs/RESULTS.md` §7): SSIM, the human
+  perceptibility study, VLM captioning, SDXL / FLUX editing pipelines,
+  diffusion purification beyond noisy upscaling, real WhatsApp / Instagram
+  round trips, and consenting South Asian participants.
 - The web demo and API (`demo/`) are built and tested locally; deploying the
   Space is a manual upload (see `demo/README.md`).
 - `platform_scale` / `platform_q` in the config are placeholders until the
