@@ -2,9 +2,10 @@
 
     python demo/build_space.py [--checkpoint runs/.../generator_ema.pt] [--out space]
 
-The Space gets only what the demo runs: app.py, the four soteria modules the
-generator needs, the trained generator_ema.pt (~25 MB; kept out of GitHub) and
-a CPU-only requirements.txt. Upload the folder's contents to a Gradio Space
+The Space gets only what the demo runs: the app, its gallery and samples, the
+soteria modules it imports, the trained generator_ema.pt (~25 MB; kept out of
+GitHub) and a CPU-only requirements.txt. The models it looks through (ArcFace,
+AdaFace, CLIP, the SD VAE, ~1.5 GB) download when the Space starts. Upload the folder's contents to a Gradio Space
 (see demo/README.md).
 """
 from __future__ import annotations
@@ -16,7 +17,10 @@ from pathlib import Path
 import torch
 
 REPO = Path(__file__).resolve().parents[1]
-MODULES = ["__init__.py", "generator.py", "mask.py", "infer.py"]
+MODULES = ["__init__.py", "generator.py", "mask.py", "infer.py",       # cloaking
+           "surrogates.py", "augment.py", "config.py"]                 # the AI view and maximum mode
+APP_FILES = ["app.py", "ui.py", "ai_view.py"]
+APP_DIRS = ["gallery", "samples"]
 GRADIO_VERSION = "6.32.0"        # what the demo was tested with; HF installs it from sdk_version
 
 # Gradio (and its FastAPI / uvicorn) come from the Space's sdk_version, so they
@@ -29,6 +33,13 @@ torchvision==0.29.2
 segmentation-models-pytorch==0.6.0
 timm==1.0.31
 kornia==0.9.2
+open_clip_torch
+diffusers
+transformers
+safetensors
+huggingface_hub
+opencv-python-headless
+pyyaml
 numpy
 pillow
 python-multipart
@@ -83,7 +94,11 @@ def main(argv=None):
     if out.exists():
         shutil.rmtree(out)
     (out / "soteria").mkdir(parents=True)
-    shutil.copy2(REPO / "demo" / "app.py", out / "app.py")
+    for f in APP_FILES:
+        shutil.copy2(REPO / "demo" / f, out / f)
+    for d in APP_DIRS:
+        if (REPO / "demo" / d).is_dir():
+            shutil.copytree(REPO / "demo" / d, out / d)
     for m in MODULES:
         shutil.copy2(REPO / "soteria" / m, out / "soteria" / m)
     shutil.copy2(ckpt, out / "generator_ema.pt")

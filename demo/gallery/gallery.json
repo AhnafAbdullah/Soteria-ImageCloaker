@@ -1,0 +1,167 @@
+{
+ "sd15": {
+  "title": "Stable Diffusion 1.5 \u00b7 image-to-image",
+  "items": [
+   {
+    "files": {
+     "input": "sd15_00_input.jpg",
+     "unprotected": "sd15_00_unprotected.jpg",
+     "noise": "sd15_00_noise.jpg",
+     "protected": "sd15_00_protected.jpg"
+    },
+    "change_protected": 0.305,
+    "change_noise": 0.163
+   },
+   {
+    "files": {
+     "input": "sd15_01_input.jpg",
+     "unprotected": "sd15_01_unprotected.jpg",
+     "noise": "sd15_01_noise.jpg",
+     "protected": "sd15_01_protected.jpg"
+    },
+    "change_protected": 0.239,
+    "change_noise": 0.131
+   },
+   {
+    "files": {
+     "input": "sd15_02_input.jpg",
+     "unprotected": "sd15_02_unprotected.jpg",
+     "noise": "sd15_02_noise.jpg",
+     "protected": "sd15_02_protected.jpg"
+    },
+    "change_protected": 0.227,
+    "change_noise": 0.146
+   },
+   {
+    "files": {
+     "input": "sd15_03_input.jpg",
+     "unprotected": "sd15_03_unprotected.jpg",
+     "noise": "sd15_03_noise.jpg",
+     "protected": "sd15_03_protected.jpg"
+    },
+    "change_protected": 0.201,
+    "change_noise": 0.123
+   },
+   {
+    "files": {
+     "input": "sd15_04_input.jpg",
+     "unprotected": "sd15_04_unprotected.jpg",
+     "noise": "sd15_04_noise.jpg",
+     "protected": "sd15_04_protected.jpg"
+    },
+    "change_protected": 0.174,
+    "change_noise": 0.136
+   },
+   {
+    "files": {
+     "input": "sd15_05_input.jpg",
+     "unprotected": "sd15_05_unprotected.jpg",
+     "noise": "sd15_05_noise.jpg",
+     "protected": "sd15_05_protected.jpg"
+    },
+    "change_protected": 0.445,
+    "change_noise": 0.179
+   },
+   {
+    "files": {
+     "input": "sd15_06_input.jpg",
+     "unprotected": "sd15_06_unprotected.jpg",
+     "noise": "sd15_06_noise.jpg",
+     "protected": "sd15_06_protected.jpg"
+    },
+    "change_protected": 0.347,
+    "change_noise": 0.242
+   },
+   {
+    "files": {
+     "input": "sd15_07_input.jpg",
+     "unprotected": "sd15_07_unprotected.jpg",
+     "noise": "sd15_07_noise.jpg",
+     "protected": "sd15_07_protected.jpg"
+    },
+    "change_protected": 0.201,
+    "change_noise": 0.172
+   },
+   {
+    "files": {
+     "input": "sd15_08_input.jpg",
+     "unprotected": "sd15_08_unprotected.jpg",
+     "noise": "sd15_08_noise.jpg",
+     "protected": "sd15_08_protected.jpg"
+    },
+    "change_protected": 0.362,
+    "change_noise": 0.226
+   },
+   {
+    "files": {
+     "input": "sd15_09_input.jpg",
+     "unprotected": "sd15_09_unprotected.jpg",
+     "noise": "sd15_09_noise.jpg",
+     "protected": "sd15_09_protected.jpg"
+    },
+    "change_protected": 0.23,
+    "change_noise": 0.122
+   },
+   {
+    "files": {
+     "input": "sd15_10_input.jpg",
+     "unprotected": "sd15_10_unprotected.jpg",
+     "noise": "sd15_10_noise.jpg",
+     "protected": "sd15_10_protected.jpg"
+    },
+    "change_protected": 0.297,
+    "change_noise": 0.182
+   },
+   {
+    "files": {
+     "input": "sd15_11_input.jpg",
+     "unprotected": "sd15_11_unprotected.jpg",
+     "noise": "sd15_11_noise.jpg",
+     "protected": "sd15_11_protected.jpg"
+    },
+    "change_protected": 0.338,
+    "change_noise": 0.219
+   },
+   {
+    "files": {
+     "input": "sd15_12_input.jpg",
+     "unprotected": "sd15_12_unprotected.jpg",
+     "noise": "sd15_12_noise.jpg",
+     "protected": "sd15_12_protected.jpg"
+    },
+    "change_protected": 0.391,
+    "change_noise": 0.272
+   },
+   {
+    "files": {
+     "input": "sd15_13_input.jpg",
+     "unprotected": "sd15_13_unprotected.jpg",
+     "noise": "sd15_13_noise.jpg",
+     "protected": "sd15_13_protected.jpg"
+    },
+    "change_protected": 0.436,
+    "change_noise": 0.322
+   },
+   {
+    "files": {
+     "input": "sd15_14_input.jpg",
+     "unprotected": "sd15_14_unprotected.jpg",
+     "noise": "sd15_14_noise.jpg",
+     "protected": "sd15_14_protected.jpg"
+    },
+    "change_protected": 0.452,
+    "change_noise": 0.318
+   },
+   {
+    "files": {
+     "input": "sd15_15_input.jpg",
+     "unprotected": "sd15_15_unprotected.jpg",
+     "noise": "sd15_15_noise.jpg",
+     "protected": "sd15_15_protected.jpg"
+    },
+    "change_protected": 0.301,
+    "change_noise": 0.119
+   }
+  ]
+ }
+}

@@ -1,5 +1,11 @@
 # Soteria demo: web app and API
 
+`app.py` is the server, `ui.py` the text (English / Urdu) and design, `ai_view.py` runs the real
+targeted models (ArcFace, AdaFace, CLIP, SD VAE) on the photo before and after and holds the
+per-photo **maximum mode**. `make_gallery.py` turns an edit-check grid into the gallery. The models
+(~1.5 GB) download on first use; set `HF_HUB_CACHE` to choose the drive, `SOTERIA_AI_VIEW=0` to
+run without them.
+
 A Gradio app (English / Urdu, before/after slider, PNG download without
 metadata) mounted on FastAPI, which adds a plain REST endpoint. It runs the
 trained generator on CPU: about 0.3 s at 512 px, 1.2 s at 1024 px and 5 s at
@@ -9,7 +15,7 @@ time; every request gets its own output file.
 ## Run locally
 
 ```bash
-.venv/Scripts/python -m pip install gradio fastapi uvicorn python-multipart
+.venv/Scripts/python -m pip install gradio fastapi uvicorn python-multipart opencv-python-headless
 .venv/Scripts/python demo/app.py          # http://localhost:7860
 ```
 
@@ -20,7 +26,7 @@ most-trained `runs/**/generator_ema.pt` (download the 03_train output into `runs
 
 | | |
 |---|---|
-| `POST /api/cloak` | form field `file` (JPEG/PNG/WebP, up to 20 MB), optional query `max_side` (64–2048, default 1080). Returns `image/png`; headers `X-Soteria-Seconds`, `X-Soteria-PSNR` |
+| `POST /api/cloak` | form field `file` (JPEG/PNG/WebP, up to 20 MB), optional query `max_side` (64–2048, default 1080), `target` (`identity`, default, or `native` for SD editors at 512 px), `rights_notice`. Returns `image/png`; headers `X-Soteria-Seconds`, `X-Soteria-PSNR` |
 | `GET /api/health` | model step, eps, max size, device |
 | Gradio API `/cloak` | the same as the button; see "Use via API" in the app footer |
 

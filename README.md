@@ -10,7 +10,8 @@ round trips. Proposal: `i233012_i233018_Project_Proposal.pdf`.
 on a T4 (per-image PGD: 25 s); protection survives JPEG and messaging-app
 compression; identity protection transfers to unseen face models; editing
 protection works on Stable Diffusion 1.x at 512 px but not on SDXL; noisy
-upscaling removes most of it.
+upscaling removes most of it. The face numbers are for 256 px photos: larger photos
+need `target="identity"` (RESULTS.md section 5, correction).
 
 **Random seed: `42`**, applied everywhere through `soteria.config.seed_everything`.
 

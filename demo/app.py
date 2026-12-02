@@ -36,8 +36,14 @@ import torch                                      # noqa: E402
 import uvicorn                                    # noqa: E402
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile   # noqa: E402
 from fastapi.responses import Response            # noqa: E402
+from fastapi.staticfiles import StaticFiles       # noqa: E402
 
 from soteria.infer import cloak_image, load_generator   # noqa: E402
+
+if str(HERE) not in sys.path:
+    sys.path.insert(1, str(HERE))
+import ui                                         # noqa: E402
+from ai_view import DECOYS, MATCH_THRESHOLD, AIView       # noqa: E402
 
 MAX_SIDE = 2048                  # hard cap: ~5 s on a 2-core CPU
 MAX_UPLOAD_MB = 20
@@ -62,6 +68,9 @@ def find_checkpoint() -> Path:
 CHECKPOINT = find_checkpoint()
 G = load_generator(str(CHECKPOINT), "cuda" if torch.cuda.is_available() else "cpu")
 LOCK = threading.Lock()
+TARGETS = ["identity", "native"]  # what the cloak is tuned for; see soteria.infer.cloak_image
+VIEW = AIView()
+AI_ON = os.environ.get("SOTERIA_AI_VIEW", "1") != "0"      # tests switch the big models off
 STEP = torch.load(CHECKPOINT, map_location="cpu", weights_only=False).get("step")
 print(f"Soteria: loaded {CHECKPOINT} (step {STEP}, eps {G.eps * 255:.0f}/255)", flush=True)
 
@@ -74,19 +83,23 @@ def prepare(img: Image.Image, max_side: int) -> Image.Image:
     return img
 
 
-def run_cloak(img: Image.Image, max_side: int) -> tuple[Image.Image, Image.Image, dict]:
+def psnr_db(a: Image.Image, b: Image.Image) -> float:
+    d = np.asarray(a, dtype=np.float32) - np.asarray(b, dtype=np.float32)
+    return float(10 * np.log10(255 ** 2 / max(float((d ** 2).mean()), 1e-10)))
+
+
+def run_cloak(img: Image.Image, max_side: int, target: str = "identity") -> tuple[Image.Image, Image.Image, dict]:
     """Returns (resized original, cloaked, stats). The output keeps no metadata."""
     original = prepare(img, max_side)
+    if target not in TARGETS:
+        target = TARGETS[0]
+    lm = VIEW.landmarks(original) if AI_ON and target == "identity" else None
     with LOCK:
         t0 = time.perf_counter()
-        cloaked = cloak_image(G, original)
+        cloaked = cloak_image(G, original, target=target, landmarks=lm)
         seconds = time.perf_counter() - t0
-    a = np.asarray(original, dtype=np.float32)
-    b = np.asarray(cloaked, dtype=np.float32)
-    mse = float(((a - b) ** 2).mean())
-    psnr = 10 * np.log10(255 ** 2 / max(mse, 1e-10))
     return original, cloaked, {"seconds": round(seconds, 2), "width": cloaked.width, "height": cloaked.height,
-                               "psnr_db": round(float(psnr), 1)}
+                               "psnr_db": round(psnr_db(original, cloaked), 1)}
 
 
 # ---------------------------------------------------------- rights notice
@@ -154,133 +167,109 @@ def save_output(img: Image.Image, rights_notice: bool = True) -> str:
     return path
 
 
-# ------------------------------------------------------------------ text
-SIZES = [512, 1080, 1600, MAX_SIDE]
-DEFAULT_SIZE = 1080
-T = {
-    "en": {
-        "title": "# Soteria: protect your photos from deepfake abuse",
-        "intro": "Upload a photo. Soteria adds a faint pattern (a *cloak*) that makes it harder for AI photo "
-                 "editors, face recognition and image-understanding models to misuse it. Then share the "
-                 "protected photo as usual.",
-        "image": "Your photo", "size": "Output size",
-        "sizes": ["512 px: strongest against AI editors (tested)", "1080 px: social-media size",
-                  "1600 px", f"Original size (up to {MAX_SIDE} px)"],
-        "button": "Protect photo", "slider": "Before / after (drag the slider)",
-        "notice": "Embed a \"not authorised to edit\" notice in the file's metadata (invisible)",
-        "download": "Download the protected photo (PNG)",
-        "stats": "Done in {seconds} s · {width}×{height} px · PSNR {psnr_db} dB (higher = closer to the original)",
-        "empty": "Please upload a photo first.", "bad": "That file is not a readable image.",
-        "about": (
-            "### What it does, and what it does not\n"
-            "- **Tested on 400 held-out photos:** after JPEG compression the cloak lowered face-identity "
-            "similarity from 0.99 to 0.68 and image-understanding (CLIP) similarity from 0.93 to 0.85. "
-            "At 512 px it visibly spoiled about 6 of 16 Stable Diffusion 1.5 edits; the rest edited normally.\n"
-            "- **It is not a guarantee.** Face recognition can still match most cloaked photos. The editing "
-            "protection targets Stable Diffusion 1.x and does not carry over to SDXL-based editors, and "
-            "newer models may ignore it too. Purification tricks (noise plus AI upscaling) remove most of "
-            "the cloak. Use it as one layer of protection, not the only one.\n"
-            "- **On close inspection the cloak is visible**, mostly as slightly rougher skin texture. "
-            "Compare with the slider before you share.\n"
-            "- **Rights notice (optional, on by default):** the file carries a standard, machine-readable "
-            "statement (IPTC/PLUS \"data mining prohibited\" plus your \"not authorised to edit\" notice in "
-            "English and Urdu). It is invisible and contains nothing about you. It is a rights statement, "
-            "not a technical block: many platforms strip metadata when you upload.\n"
-            "- **Privacy:** photos are not stored. Temporary files are deleted automatically within about "
-            "an hour, and the output carries no camera or location data (EXIF, GPS).\n"
-            "- **API:** `POST /api/cloak` with a `file` field (optional `max_side`, `rights_notice`) returns "
-            "the protected PNG."
-        ),
-    },
-    "ur": {
-        "title": "# سوٹیریا: اپنی تصاویر کو ڈیپ فیک کے غلط استعمال سے بچائیں",
-        "intro": "اپنی تصویر اپ لوڈ کریں۔ سوٹیریا اس میں ایک ہلکا سا پیٹرن (کلوک) شامل کرتا ہے جس سے اے آئی "
-                 "فوٹو ایڈیٹرز، چہرہ شناسی اور تصویر سمجھنے والے ماڈلز کے لیے اس کا غلط استعمال مشکل ہو جاتا "
-                 "ہے۔ پھر محفوظ تصویر معمول کے مطابق شیئر کریں۔",
-        "image": "آپ کی تصویر", "size": "تصویر کا سائز",
-        "sizes": ["512 پکسل: اے آئی ایڈیٹرز کے خلاف سب سے مضبوط (آزمودہ)", "1080 پکسل: سوشل میڈیا کا سائز",
-                  "1600 پکسل", f"اصل سائز ({MAX_SIDE} پکسل تک)"],
-        "button": "تصویر محفوظ کریں", "slider": "پہلے / بعد (سلائیڈر کھینچیں)",
-        "notice": "فائل کے میٹا ڈیٹا میں \"ایڈٹ کرنے کی اجازت نہیں\" کا نوٹس شامل کریں (نظر نہیں آتا)",
-        "download": "محفوظ تصویر ڈاؤن لوڈ کریں (PNG)",
-        "stats": "{seconds} سیکنڈ میں مکمل · {width}×{height} پکسل · PSNR {psnr_db} dB (زیادہ = اصل کے قریب)",
-        "empty": "براہ کرم پہلے تصویر اپ لوڈ کریں۔", "bad": "یہ فائل قابلِ پڑھائی تصویر نہیں ہے۔",
-        "about": (
-            "### یہ کیا کرتا ہے، اور کیا نہیں\n"
-            "- **400 تصاویر پر آزمایا گیا:** جے پیگ کمپریشن کے بعد بھی کلوک نے چہرے کی شناخت کی مماثلت 0.99 سے "
-            "0.68 اور تصویر سمجھنے والے ماڈل (CLIP) کی مماثلت 0.93 سے 0.85 تک کم کی۔ 512 پکسل پر اس نے "
-            "اسٹیبل ڈفیوژن کی 16 میں سے تقریباً 6 ایڈٹس کو واضح طور پر خراب کیا؛ باقی معمول کے مطابق ایڈٹ ہوئیں۔\n"
-            "- **یہ ضمانت نہیں ہے۔** چہرہ شناسی اب بھی زیادہ تر کلوک شدہ تصاویر پہچان سکتی ہے۔ ایڈیٹنگ کا تحفظ "
-            "اسٹیبل ڈفیوژن 1.x کے لیے ہے اور SDXL پر مبنی ایڈیٹرز پر کام نہیں کرتا، اور نئے ماڈلز بھی اسے نظر "
-            "انداز کر سکتے ہیں۔ کچھ طریقے (شور کے ساتھ اے آئی اپ اسکیلنگ) کلوک کا زیادہ تر حصہ ہٹا دیتے ہیں۔ "
-            "اسے تحفظ کی ایک تہہ سمجھیں، واحد تحفظ نہیں۔\n"
-            "- **غور سے دیکھنے پر کلوک نظر آتا ہے**، زیادہ تر جلد کی ہلکی سی کھردری ساخت کی صورت میں۔ "
-            "شیئر کرنے سے پہلے سلائیڈر سے موازنہ کر لیں۔\n"
-            "- **حقوق کا نوٹس (اختیاری، پہلے سے آن):** فائل میں ایک معیاری، مشین کے پڑھنے کے قابل بیان شامل ہوتا "
-            "ہے (IPTC/PLUS \"ڈیٹا مائننگ ممنوع\" اور انگریزی و اردو میں \"ایڈٹ کرنے کی اجازت نہیں\" کا نوٹس)۔ یہ "
-            "نظر نہیں آتا اور اس میں آپ کے بارے میں کچھ نہیں ہوتا۔ یہ حقوق کا بیان ہے، تکنیکی رکاوٹ نہیں: بہت سے "
-            "پلیٹ فارم اپ لوڈ کرتے وقت میٹا ڈیٹا ہٹا دیتے ہیں۔\n"
-            "- **رازداری:** تصاویر محفوظ نہیں کی جاتیں۔ عارضی فائلیں تقریباً ایک گھنٹے میں خود بخود حذف ہو "
-            "جاتی ہیں، اور نتیجے میں کیمرے یا مقام کا کوئی ڈیٹا (EXIF، GPS) شامل نہیں ہوتا۔\n"
-            "- **API:** `POST /api/cloak` پر `file` فیلڈ (اختیاری `max_side`، `rights_notice`) بھیجیں، محفوظ PNG "
-            "واپس ملے گی۔"
-        ),
-    },
-}
-LANGS = [("English", "en"), ("اردو", "ur")]
+# ------------------------------------------------------------------ UI
+MAX_STEPS = int(os.environ.get("SOTERIA_MAX_STEPS", 40))
+MAX_MODE_SIDE = 1080             # maximum mode optimises every pixel; larger photos are reduced to this
 
 
-def rtl(text: str, lang: str) -> str:
-    return f'<div dir="rtl" class="urdu">\n\n{text}\n\n</div>' if lang == "ur" else text
+def stats_text(t: dict, key: str, seconds: float, original: Image.Image, protected: Image.Image, lang: str) -> str:
+    return ui.rtl_md(t[key].format(seconds=round(seconds, 2), width=protected.width, height=protected.height,
+                                   psnr_db=round(psnr_db(original, protected), 1)), lang)
 
 
-def size_choices(lang: str) -> list[tuple[str, int]]:
-    return list(zip(T[lang]["sizes"], SIZES))
-
-
-CSS = """
-.urdu, .urdu * { font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif; line-height: 2.1; }
-.urdu { text-align: right; }
-"""
-HEAD = '<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu&display=swap" rel="stylesheet">'
-
-
-def protect(img, max_side, lang, rights_notice=True):
-    t = T[lang or "en"]
+def check_photo(img, lang):
     if img is None:
-        raise gr.Error(t["empty"])
-    original, cloaked, stats = run_cloak(img, max_side or DEFAULT_SIZE)
-    return (original, cloaked), save_output(cloaked, bool(rights_notice)), rtl(t["stats"].format(**stats), lang)
+        raise gr.Error(ui.T[lang or "en"]["empty"])
+
+
+def analyse(original, protected, lang):
+    if not AI_ON:
+        return ui.message("AI view is switched off.", lang)
+    report = VIEW.report(original, protected, VIEW.landmarks(original))
+    return ui.report_html(report, lang, MATCH_THRESHOLD)
+
+
+def protect(img, max_side, lang, rights_notice=True, target="identity"):
+    """Instant mode: the generator, then the real models' view of both photos."""
+    lang = lang or "en"
+    t = ui.T[lang]
+    check_photo(img, lang)
+    original, cloaked, stats = run_cloak(img, max_side or ui.DEFAULT_SIZE, target)
+    path = save_output(cloaked, bool(rights_notice))
+    text = stats_text(t, "stats", stats["seconds"], original, cloaked, lang)
+    yield (original, cloaked), path, text, ui.message(t["loading"], lang, pulse=True)
+    yield gr.skip(), gr.skip(), gr.skip(), analyse(original, cloaked, lang)
+
+
+def protect_max(img, max_side, lang, rights_notice=True, decoy=DECOYS[0]):
+    """Maximum mode: optimise this photo's cloak and stream the models' scores."""
+    lang = lang or "en"
+    decoy = decoy if decoy in DECOYS else DECOYS[0]
+    t = ui.T[lang]
+    check_photo(img, lang)
+    original, cloaked, _ = run_cloak(img, min(int(max_side or ui.DEFAULT_SIZE), MAX_MODE_SIDE))
+    yield (original, cloaked), None, "", ui.message(t["loading"], lang, pulse=True)
+    lm = VIEW.landmarks(original)
+    started, history, best = time.perf_counter(), [], cloaked
+    try:
+        for step, best, scores in VIEW.strengthen(original, cloaked, lm, decoy=decoy, steps=MAX_STEPS,
+                                                  mask_min=getattr(G, "mask_min", 0.3), step_lock=LOCK):
+            history.append(scores)
+            # The photo is large: refresh it every 8 steps, the scores every step.
+            yield ((original, best) if step % 8 == 0 else gr.skip(), gr.skip(), gr.skip(),
+                   ui.live_html(step, MAX_STEPS, history, decoy, lang, MATCH_THRESHOLD))
+    except RuntimeError as e:
+        raise gr.Error(str(e))
+    path = save_output(best, bool(rights_notice))
+    text = stats_text(t, "stats_max", time.perf_counter() - started, original, best, lang)
+    yield (original, best), path, text, ui.message(t["loading"], lang, pulse=True)
+    yield gr.skip(), gr.skip(), gr.skip(), analyse(original, best, lang)
 
 
 def switch_language(lang):
-    t = T[lang]
-    return (rtl(t["title"], lang), rtl(t["intro"], lang), gr.update(label=t["image"]),
-            gr.update(label=t["size"], choices=size_choices(lang)), gr.update(label=t["notice"]),
-            gr.update(value=t["button"]), gr.update(label=t["slider"]), gr.update(label=t["download"]),
-            rtl(t["about"], lang), "")
+    t = ui.T[lang]
+    return (ui.hero(lang), gr.update(label=t["image"]), gr.update(label=t["size"], choices=ui.size_choices(lang)),
+            gr.update(label=t["target"], choices=ui.target_choices(lang)),
+            gr.update(label=t["decoy"]), gr.update(label=t["notice"]), gr.update(value=t["fast"]), gr.update(value=t["max"]),
+            gr.update(label=t["slider"]), gr.update(label=t["download"]), "", ui.message(t["idle"], lang),
+            gr.update(label=t["tab_live"]), gr.update(label=t["tab_gallery"]), gr.update(label=t["tab_about"]),
+            ui.gallery_html(lang), ui.rtl_md(t["about"], lang))
 
 
+EN = ui.T["en"]
+SAMPLES = sorted(str(p) for p in (HERE / "samples").glob("*.jpg"))
 with gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S)) as demo:
-    lang = gr.Radio(LANGS, value="en", label="Language / زبان", container=False)
-    title = gr.Markdown(T["en"]["title"])
-    intro = gr.Markdown(T["en"]["intro"])
-    with gr.Row():
-        with gr.Column():
-            image = gr.Image(type="pil", label=T["en"]["image"], sources=["upload", "clipboard"], height=420)
-            size = gr.Dropdown(size_choices("en"), value=DEFAULT_SIZE, label=T["en"]["size"])
-            notice = gr.Checkbox(value=True, label=T["en"]["notice"])
-            button = gr.Button(T["en"]["button"], variant="primary")
-        with gr.Column():
-            slider = gr.ImageSlider(type="pil", label=T["en"]["slider"], height=420)
-            stats = gr.Markdown()
-            download = gr.File(label=T["en"]["download"])
-    about = gr.Markdown(T["en"]["about"])
+    lang = gr.Radio(ui.LANGS, value="en", label="Language / زبان", container=False)
+    hero = gr.HTML(ui.hero("en"))
+    with gr.Tabs():
+        with gr.Tab(EN["tab_live"]) as tab_live:
+            with gr.Row():
+                with gr.Column():
+                    image = gr.Image(type="pil", label=EN["image"], sources=["upload", "webcam", "clipboard"], height=400)
+                    if SAMPLES:
+                        gr.Examples(SAMPLES, image, label=EN["samples"])
+                    size = gr.Dropdown(ui.size_choices("en"), value=ui.DEFAULT_SIZE, label=EN["size"])
+                    target = gr.Radio(ui.target_choices("en"), value="identity", label=EN["target"])
+                    decoy = gr.Dropdown(DECOYS, value=DECOYS[0], label=EN["decoy"])
+                    notice = gr.Checkbox(value=True, label=EN["notice"])
+                    with gr.Row():
+                        fast = gr.Button(EN["fast"], elem_classes="sot-fast")
+                        maximum = gr.Button(EN["max"], elem_classes="sot-max")
+                with gr.Column():
+                    slider = gr.ImageSlider(type="pil", format="jpeg", label=EN["slider"], height=400)
+                    stats = gr.Markdown()
+                    download = gr.File(label=EN["download"])
+            view = gr.HTML(ui.message(EN["idle"], "en"))
+        with gr.Tab(EN["tab_gallery"]) as tab_gallery:
+            gallery = gr.HTML(ui.gallery_html("en"))
+        with gr.Tab(EN["tab_about"]) as tab_about:
+            about = gr.Markdown(EN["about"])
 
-    button.click(protect, [image, size, lang, notice], [slider, download, stats], api_name="cloak",
-                 concurrency_limit=1)
-    lang.change(switch_language, lang, [title, intro, image, size, notice, button, slider, download, about, stats],
-                api_name=False)
+    inputs, outputs = [image, size, lang, notice], [slider, download, stats, view]
+    fast.click(protect, [*inputs, target], outputs, api_name="cloak", concurrency_limit=2)
+    maximum.click(protect_max, [*inputs, decoy], outputs, api_name="cloak_max", concurrency_limit=1)
+    lang.change(switch_language, lang, [hero, image, size, target, decoy, notice, fast, maximum, slider, download, stats, view,
+                                        tab_live, tab_gallery, tab_about, gallery, about], api_name=False)
 
 
 # ------------------------------------------------------------------ REST API
@@ -296,7 +285,9 @@ def health():
 @api.post("/api/cloak", response_class=Response,
           responses={200: {"content": {"image/png": {}}, "description": "the protected photo"}})
 def cloak_api(file: UploadFile = File(...),
-              max_side: int = Query(DEFAULT_SIZE, ge=64, le=MAX_SIDE, description="longest side of the output"),
+              max_side: int = Query(1080, ge=64, le=MAX_SIDE, description="longest side of the output"),
+              target: str = Query("identity", pattern="^(identity|native)$",
+                                  description="identity: face recognition and CLIP; native: SD 1.x editors at 512 px"),
               rights_notice: bool = Query(True, description="embed the 'not authorised to edit' XMP notice")):
     data = file.file.read(MAX_UPLOAD_MB * 2**20 + 1)
     if len(data) > MAX_UPLOAD_MB * 2**20:
@@ -306,14 +297,20 @@ def cloak_api(file: UploadFile = File(...),
         img.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(400, "not a readable image")
-    _, cloaked, stats = run_cloak(img, max_side)
+    _, cloaked, stats = run_cloak(img, max_side, target)
     return Response(png_bytes(cloaked, rights_notice), media_type="image/png",
                     headers={"X-Soteria-Seconds": str(stats["seconds"]), "X-Soteria-PSNR": str(stats["psnr_db"])})
 
 
-# Gradio 6 takes css/head here rather than on Blocks.
-app = gr.mount_gradio_app(api, demo, path="/", max_file_size=f"{MAX_UPLOAD_MB}mb", css=CSS, head=HEAD,
+if (HERE / "gallery").is_dir():
+    api.mount("/gallery", StaticFiles(directory=HERE / "gallery"), name="gallery")
+
+# Gradio 6 takes css/head/theme here rather than on Blocks.
+app = gr.mount_gradio_app(api, demo, path="/", max_file_size=f"{MAX_UPLOAD_MB}mb", css=ui.CSS, head=ui.HEAD,
+                          js="() => document.documentElement.classList.add('dark')",
                           allowed_paths=[str(OUT_DIR)])
 
 if __name__ == "__main__":
+    if AI_ON:
+        threading.Thread(target=VIEW.preload, daemon=True).start()     # ready before the first click
     uvicorn.run(app, host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", 7860)))

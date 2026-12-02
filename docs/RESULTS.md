@@ -12,7 +12,7 @@ Lower is better protection for every similarity (`cos`) and VAE `ratio`.
 | Cloaks a photo in a single forward pass | **16 ms** per 256–512 px image on a T4 (PGD: ~25 s), ~1.2 s at 1024 px on a 2-core CPU | ✅ about 1,500× faster than PGD |
 | Imperceptible | PSNR 35.9 dB, LPIPS 0.033, L∞ 8/255; visible on close inspection as rougher skin | ⚠️ subtle, not invisible |
 | Survives sharing (JPEG, messaging apps) | Protection almost unchanged after JPEG q90/75/50/30, half-size resize, 0.75× + JPEG q80 | ✅ |
-| Protects identity, incl. unseen face models | ArcFace 0.99 → 0.68; transfers to AdaFace (~90%) and CosFace ConvNeXt (~75%) | ✅ transfers, ⚠️ weak in absolute terms (recognition would usually still match) |
+| Protects identity, incl. unseen face models | ArcFace 0.99 → 0.68 on 256 px photos (about 0.75 at larger sizes after a fix, see section 5); transfers to AdaFace (~90%) and CosFace ConvNeXt (~75%) | ✅ transfers, ⚠️ weak in absolute terms (recognition would usually still match) |
 | Affects vision-language models | CLIP-type similarity 0.93 → 0.85; transfers to OpenAI ViT-L/14 (fully), B/32, SigLIP (partly) | ⚠️ small effect |
 | Disrupts diffusion editing | SD1.5 img2img at 512 px: edits spoiled more than by random noise on **16/16** images, visibly on ~6/16 | ✅ for SD1.x |
 | …including unseen editors | SDXL VAE: no transfer | ❌ |
@@ -144,6 +144,44 @@ visibly spoiled (mosaic or speckle artefacts, smeared faces); the rest look
 normal. This supports the resolution hypothesis from section 3. Caveat: SD1.5
 encodes with the VAE the generator was trained against ("unseen pipeline, seen
 encoder"), and 16 images is a small sample.
+
+### Correction: the 256 px face and CLIP numbers do not hold at larger sizes
+
+All face, CLIP and VAE numbers above, and all of section 6, are for 256 px photos (the edit checks are not), the
+training size. Run directly on a larger photo, the generator's fine pattern is
+averaged away when a face or CLIP model shrinks the photo. Found on 2 December
+2026 while building the live demo; 3 sample faces (FFHQ, enlarged), ArcFace
+cosine to the original / CLIP cosine:
+
+| photo size | generator run at full size (what the demo did) | pattern made at 256 px and enlarged (the fix) |
+|---|---|---|
+| 256 px | 0.68 / 0.79 | same |
+| 512 px | **0.97** / 0.91 | 0.75 / 0.85 |
+| 768 px | **0.99** / 0.95 | 0.73-0.75 / 0.82-0.87 |
+| 1080 px | **1.00** / 0.96 | 0.77 / 0.84 |
+
+So until then the demo and API, whose default was 1080 px, gave essentially no
+face protection. `cloak_image(target="identity")` fixes it and is now the
+default; it survives JPEG q75 like before. It does not help against editors:
+at 512 px it moves the SD encoder 0.88x as far as random noise of the same
+budget, against 1.17x for `target="native"`. The two goals need different
+cloaks. A small face in a large photo is protected less (0.84 against 0.92).
+These are few, enlarged photos: a full-resolution evaluation is still to do.
+
+### Maximum mode (per-photo optimisation, demo)
+
+40 steps from the instant cloak, against ArcFace and CLIP (towards a decoy label
+the visitor picks), same 8/255 budget; about 33 s on a 16-thread CPU. Five
+sample faces at 768 px:
+
+| | before | after | after JPEG q75 |
+|---|---|---|---|
+| ArcFace cosine | 1.00 | -0.21 to 0.07 | -0.15 to 0.15 |
+| CLIP's label | man, woman, bride... | the chosen decoy, 5 of 5, >=99% | the chosen decoy, 5 of 5, >=99% |
+| AdaFace (not optimised against) | 1.00 | 0.43 to 0.72 | - |
+
+It fully fools the two models it optimises for, and carries over only in part:
+AdaFace would still match. Not tested on closed models.
 
 ## 6. Held-out models and purification
 

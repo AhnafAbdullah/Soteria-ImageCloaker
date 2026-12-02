@@ -8,3 +8,4 @@ surrogate_check/
 *.pt
 *.safetensors
 space/
+.pytest_tmp/

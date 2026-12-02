@@ -10,3 +10,5 @@ packages = ["soteria", "soteria.eval"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# Keep the tests' model files next to the repo, not in the system temp folder.
+addopts = "--basetemp=.pytest_tmp"
