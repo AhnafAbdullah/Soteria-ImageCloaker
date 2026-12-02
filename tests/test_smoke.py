@@ -485,9 +485,10 @@ def test_generator_eval_and_native_edit_check(cfg, dataset, tmp_path, monkeypatc
     monkeypatch.setattr(gen_eval, "load_surrogates", tiny_surrogates)
     monkeypatch.setattr(gen_eval, "load_lpips", lambda device: TinyLPIPS().to(device))
     out = tmp_path / "eval"
+    # Overrides last, right after a nargs="*" option: the order 06_final uses, which argparse alone rejects.
     gen_eval.main(["--checkpoint", str(rt.find_checkpoint(run)), "--out", str(out), "--config", "",
-                   f"data_root={str(dataset)!r}", "image_size=64", "num_workers=0",
-                   "--batch", "2", "--edit-n", "2", "--edit-sizes", "128", "--speed", "64x1", "--speed-reps", "1"])
+                   "--batch", "2", "--edit-n", "2", "--speed", "64x1", "--speed-reps", "1",
+                   "--edit-sizes", "128", f"data_root={str(dataset)!r}", "image_size=64", "num_workers=0"])
     df = pd.read_csv(out / "metrics.csv")
     assert len(df) == 2 * 2 and set(df.method) == {"clean", "generator"}
     for cond in ("none", "jpeg90", "jpeg75", "jpeg50", "resize50", "platform"):

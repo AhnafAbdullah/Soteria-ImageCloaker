@@ -604,7 +604,7 @@ VAES = "vae=['sd15','sdxl']"                # score both VAEs for both generator
 for name, ckpt in (("base_256", BASE_CKPT), ("sdxl_ft", FT_CKPT)):
     print(f"\n===== {name} =====")
     get_ipython().system(f'python -m soteria.eval.generator --checkpoint {ckpt} --out {FINAL}/{name} '
-                         f'--edit-sizes 512 768 data_root={DATA} "{VAES}"')
+                         f'data_root={DATA} "{VAES}" --edit-sizes 512 768')
 '''),
     cell(FINAL_SETTINGS + r'''
 !python -m soteria.eval.edit data_root={DATA} --pgd-root {FINAL} --runs base={FINAL}/base_256/cloaks finetuned={FINAL}/sdxl_ft/cloaks --editors sd15 sdxl sd15_inpaint --sizes 512 --xl-sizes 768 --out {FINAL}/edit_check

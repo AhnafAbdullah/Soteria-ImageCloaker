@@ -47,7 +47,7 @@ from PIL import Image
 from torchvision.utils import save_image
 
 from .. import pgd
-from ..config import Config
+from ..config import Config, parse_args_with_overrides
 from ..data import CloakDataset
 from ..losses import load_lpips
 from ..mask import texture_mask
@@ -182,7 +182,7 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--prompts", choices=list(PROMPT_SETS), default="hair")
     ap.add_argument("overrides", nargs="*")
-    args = ap.parse_args(argv)
+    args = parse_args_with_overrides(ap, argv)
     cfg = Config.load(args.config, args.overrides)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     out = Path(args.out)

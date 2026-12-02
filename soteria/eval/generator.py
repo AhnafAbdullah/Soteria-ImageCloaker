@@ -33,7 +33,7 @@ import torch
 from torch.utils.data import DataLoader
 from torchvision.utils import save_image
 
-from ..config import Config
+from ..config import Config, parse_args_with_overrides
 from ..data import CloakDataset
 from ..infer import load_generator
 from ..losses import load_lpips
@@ -84,7 +84,7 @@ def main(argv=None):
     ap.add_argument("--speed", nargs="*", default=["256x1", "256x16", "512x1", "1024x1"], help="SIZExBATCH")
     ap.add_argument("--speed-reps", type=int, default=20)
     ap.add_argument("overrides", nargs="*")
-    args = ap.parse_args(argv)
+    args = parse_args_with_overrides(ap, argv)
     cfg = Config.load(args.config, args.overrides)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     out = Path(args.out)

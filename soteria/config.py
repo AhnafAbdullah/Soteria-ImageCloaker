@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import os
 import random
+import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -111,6 +112,21 @@ class Config:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def parse_args_with_overrides(ap, argv: list[str] | None = None):
+    """ap.parse_args, with key=value config overrides allowed anywhere on the line.
+
+    argparse hands a positional that follows a nargs="*" option to that option
+    (--edit-sizes 512 768 data_root=... -> "invalid int value"), so overrides
+    of known Config keys are taken out before it sees them.
+    """
+    argv = sys.argv[1:] if argv is None else list(argv)
+    known = {f.name for f in fields(Config)}
+    is_override = [("=" in a and a.partition("=")[0] in known) for a in argv]
+    args = ap.parse_args([a for a, o in zip(argv, is_override) if not o])
+    args.overrides = [a for a, o in zip(argv, is_override) if o] + args.overrides
+    return args
 
 
 def _parse(raw: str):
