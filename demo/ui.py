@@ -17,6 +17,18 @@ DEFAULT_SIZE = 768
 T = {
     "en": {
         "tagline": "Protect a photo before you share it.",
+        "nav_protect": "Protect", "nav_editing": "AI editing test", "nav_limits": "What it can and cannot do",
+        "menu": "Menu",
+        "enter": "Enter", "page_protect": "Protect a photo", "page_editing": "AI editing test",
+        "page_limits": "What it can and cannot do",
+        "photo_step": "01 / Add a photo", "settings_step": "02 / Set your cloak",
+        "instant_title": "Instant cloak", "maximum_title": "Maximum cloak",
+        "result_step": "Your protected photo", "g_case": "Test photo {i}",
+        "limits_intro": "A concise view of the measured results. Open the full report for context and limitations.",
+        "limits_details": "Full results and limitations",
+        "stat_faces": "Held-out photos", "stat_arcface": "ArcFace similarity",
+        "stat_adaface": "Unseen AdaFace similarity", "stat_clip": "CLIP similarity",
+        "stat_speed": "Per photo on a T4",
         "sub": "Soteria adds a faint pattern to your photo that face recognition, image-understanding and "
                "AI-editing models see very differently from how you do.",
         "chips": ["One pass, no upload to third parties", "Survives JPEG and messaging apps", "English · اردو"],
@@ -83,6 +95,19 @@ T = {
     },
     "ur": {
         "tagline": "تصویر شیئر کرنے سے پہلے محفوظ کریں۔",
+        "nav_protect": "محفوظ کریں", "nav_editing": "اے آئی ایڈیٹنگ ٹیسٹ",
+        "nav_limits": "کیا کر سکتا ہے اور کیا نہیں", "enter": "داخل ہوں",
+        "menu": "مینو",
+        "page_protect": "تصویر محفوظ کریں", "page_editing": "اے آئی ایڈیٹنگ ٹیسٹ",
+        "page_limits": "کیا کر سکتا ہے اور کیا نہیں",
+        "photo_step": "01 / تصویر شامل کریں", "settings_step": "02 / کلوک منتخب کریں",
+        "instant_title": "فوری کلوک", "maximum_title": "زیادہ سے زیادہ کلوک",
+        "result_step": "محفوظ تصویر", "g_case": "ٹیسٹ تصویر {i}",
+        "limits_intro": "ناپے گئے نتائج کا مختصر جائزہ۔ مکمل سیاق اور حدود کے لیے رپورٹ کھولیں۔",
+        "limits_details": "مکمل نتائج اور حدود",
+        "stat_faces": "الگ رکھی گئی تصاویر", "stat_arcface": "ArcFace مماثلت",
+        "stat_adaface": "غیر تربیت یافتہ AdaFace مماثلت", "stat_clip": "CLIP مماثلت",
+        "stat_speed": "T4 پر فی تصویر",
         "sub": "سوٹیریا آپ کی تصویر میں ایک ہلکا سا پیٹرن شامل کرتا ہے جسے چہرہ شناسی، تصویر سمجھنے اور اے آئی "
                "ایڈیٹنگ کے ماڈل آپ سے بہت مختلف دیکھتے ہیں۔",
         "chips": ["ایک ہی مرحلے میں", "جے پیگ اور میسجنگ ایپس کے بعد بھی", "English · اردو"],
@@ -148,8 +173,9 @@ T = {
 LANGS = [("English", "en"), ("اردو", "ur")]
 
 HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
-        '<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Noto+Nastaliq+Urdu'
-        '&display=swap" rel="stylesheet">')
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+        '<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Orbitron:wght@700;900'
+        '&family=Space+Grotesk:wght@400;500;600&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap" rel="stylesheet">')
 
 CSS = """
 :root, .dark {
@@ -224,6 +250,119 @@ footer { opacity:.65; }
 @media (max-width:640px) { .sot-hero { gap:14px } .sot-hero svg { width:52px; height:52px }
   .sot-g .pics { grid-template-columns:repeat(2,1fr) } }
 @media (prefers-reduced-motion: reduce) { .sot-card, .sot-bar i, .sot-pulse::before { animation:none } }
+:root,.dark{--bg:#000;--surface:#07090f;--surface-2:#0d1220;--line:#1b2438;--ink:#f2f6ff;--dim:#8a97b8;
+  --sot-bg:#000;--sot-card:#07090f;--sot-line:#1b2438;--sot-ink:#f2f6ff;--sot-dim:#8a97b8}
+body,gradio-app,.gradio-container{background:#000!important}
+.gradio-container{max-width:1320px!important;color:var(--sot-ink)!important;
+  font-family:"Space Grotesk",system-ui,sans-serif!important}
+.block,.panel{background:rgba(7,9,15,.82)!important;border:1px solid var(--sot-line)!important;border-radius:16px!important}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--sot-safe)!important;outline-offset:3px!important}
+.sot-nav{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  margin:-18px -18px 24px;padding:12px 18px;border-bottom:1px solid var(--sot-line);background:rgba(0,0,0,.82);backdrop-filter:blur(14px)}
+.sot-nav a{color:var(--sot-dim);text-decoration:none;font-size:14px}.sot-nav a:hover,.sot-nav .active{color:var(--sot-ink)}
+.sot-nav-links{display:flex;align-items:center;gap:clamp(10px,2vw,28px)}
+.sot-brand{font-family:"Orbitron",sans-serif;font-weight:900;letter-spacing:.08em;color:var(--sot-ink)}
+.sot-page-title{font-family:"Orbitron",sans-serif;font-size:clamp(28px,4vw,46px);margin:0 0 6px;color:var(--sot-ink)}
+.sot-page-title:after{content:"";display:block;width:86px;height:2px;margin-top:12px;background:linear-gradient(90deg,var(--sot-safe),#6366f1)}
+.sot-page-sub{color:var(--sot-dim);margin:0 0 22px}
+.sot-card{background:linear-gradient(180deg,rgba(13,18,32,.96),rgba(7,9,15,.96));border-radius:17px;border:1px solid var(--sot-line)!important}
+.sot-row .lab b,.sot-big,.sot-g .st,.sot-live .nums b{font-family:"JetBrains Mono",monospace!important}
+table{border:1px solid var(--sot-line);border-radius:14px;overflow:hidden}th,td{padding:12px;border-bottom:1px solid var(--sot-line)}td{font-family:"JetBrains Mono",monospace}
+button.sot-fast{background:linear-gradient(100deg,#14b8a6,#2dd4bf)!important}
+button.sot-max{background:linear-gradient(100deg,#f43f5e,#fb923c)!important}
+.sot-g .pr img{outline:3px solid var(--sot-safe)}.sot-g .un img{outline:3px solid rgba(251,113,133,.6)}
+.urdu .sot-page-title{font-family:"Noto Nastaliq Urdu",serif!important}
+@media(max-width:820px){.sot-nav-links{display:none!important}.sot-nav-menu{display:block}
+  .sot-g .pics{grid-template-columns:repeat(2,1fr)}.sot-cards{grid-template-columns:1fr}}
+button,.gradio-container button{border-radius:0!important;background:#10252b!important;color:var(--sot-ink)!important;
+  border:1px solid #2dd4bf!important;box-shadow:none!important;
+  transition:background-color .18s ease,color .18s ease,border-color .18s ease,transform .18s ease!important}
+button:hover,.gradio-container button:hover{background:#2dd4bf!important;color:#001b19!important;
+  border-color:#2dd4bf!important;transform:translateY(-1px)}
+button:disabled,.gradio-container button:disabled{opacity:.5;transform:none}
+button.sot-fast,.gradio-container button.sot-fast{background:#2dd4bf!important;color:#001b19!important}
+button.sot-fast:hover,.gradio-container button.sot-fast:hover{background:#22d3ee!important;border-color:#22d3ee!important}
+button.sot-max,.gradio-container button.sot-max{background:#8c263b!important;color:#fff!important;border-color:#fb7185!important}
+button.sot-max:hover,.gradio-container button.sot-max:hover{background:#fb7185!important;color:#24050c!important}
+.gradio-container{max-width:1460px!important;padding-inline:clamp(16px,3vw,48px)!important;
+  background:radial-gradient(ellipse at 10% 0%,rgba(24,62,69,.20),transparent 34%),#000!important}
+.sot-nav{margin-inline:calc(-1 * clamp(16px,3vw,48px));padding-inline:clamp(16px,3vw,48px)}
+.sot-topbar{display:flex!important;align-items:center!important;gap:12px!important;margin-bottom:8px}
+.sot-topbar>div:first-child{flex:1;min-width:0}
+.sot-topbar .sot-nav{margin:0;padding:12px 0;border:0;background:transparent}
+.sot-nav-menu{display:none;position:relative}
+.sot-nav-menu summary{cursor:pointer;list-style:none;padding:8px 12px;border:1px solid var(--sot-line);color:var(--sot-ink)}
+.sot-nav-menu summary::-webkit-details-marker{display:none}
+.sot-nav-menu nav{position:absolute;inset-inline-end:0;top:calc(100% + 6px);display:grid;min-width:210px;
+  padding:8px;background:#080b12;border:1px solid var(--sot-line);z-index:40}
+.sot-nav-menu nav a{padding:10px}
+.sot-lang-switch{flex:none!important;width:auto!important;min-width:180px;padding:7px 10px!important;
+  border:1px solid rgba(138,151,184,.2)!important;border-radius:4px!important;background:#080b12!important}
+.sot-lang-switch label{font-size:11px!important;color:var(--sot-dim)!important}
+.sot-lang-switch [role="radiogroup"]{gap:4px}
+.sot-lang-switch [role="radio"]{padding:5px 8px!important;border-radius:2px!important}
+.sot-nav .sot-brand{font-size:15px;text-decoration:none}
+.sot-page-head{position:relative;margin:24px 0 30px;padding:24px 28px 22px;
+  border:1px solid rgba(45,212,191,.18);border-radius:4px;
+  background:linear-gradient(110deg,rgba(13,25,34,.95),rgba(7,9,15,.78) 58%,rgba(25,20,45,.60));
+  box-shadow:inset 0 1px rgba(255,255,255,.035),0 18px 48px rgba(0,0,0,.24);overflow:hidden}
+.sot-page-head:after{content:"";position:absolute;inset-inline-end:0;inset-block:0;width:3px;
+  background:linear-gradient(180deg,#2dd4bf,#6366f1)}
+.sot-kicker{display:block;color:#2dd4bf;font:500 10px "JetBrains Mono",monospace;letter-spacing:.18em;margin-bottom:12px}
+.sot-page-title{font-size:clamp(28px,3.8vw,42px);letter-spacing:-.035em;margin:0}
+.sot-page-title:after{width:54px;margin-top:10px}
+.sot-page-sub{max-width:760px;margin:12px 0 0;line-height:1.65}
+.sot-section-label{display:flex;align-items:center;gap:12px;margin:4px 0 12px;color:var(--sot-ink)}
+.sot-section-label span{font:500 10px "JetBrains Mono",monospace;color:#2dd4bf;letter-spacing:.08em}
+.sot-section-label strong{font-size:13px;font-weight:600;letter-spacing:.015em}
+.sot-workspace{align-items:flex-start!important;gap:24px!important}
+.sot-panel{padding:18px!important;border:1px solid rgba(138,151,184,.18)!important;
+  border-radius:4px!important;background:linear-gradient(145deg,rgba(12,17,28,.98),rgba(5,7,12,.98))!important;
+  box-shadow:0 16px 42px rgba(0,0,0,.22)}
+.sot-mode-card{padding:14px!important;align-self:stretch;border:1px solid rgba(138,151,184,.17)!important;
+  border-radius:4px!important;background:rgba(9,13,22,.86)!important}
+.sot-mode-fast{border-top:2px solid rgba(45,212,191,.75)!important}
+.sot-mode-max{border-top:2px solid rgba(251,113,133,.65)!important}
+.sot-mode-card button{width:100%;margin-top:8px}
+.sot-result-panel{min-height:500px}
+.sot-result-panel .image-container{min-height:400px}
+.sot-stat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:8px 0 24px}
+.sot-stat{min-height:118px;padding:18px 16px;display:flex;flex-direction:column;justify-content:space-between;
+  border:1px solid rgba(45,212,191,.18);border-radius:4px;
+  background:linear-gradient(145deg,rgba(11,24,29,.92),rgba(7,9,15,.98))}
+.sot-stat span{color:var(--sot-dim);font-size:12px;line-height:1.5}
+.sot-stat strong{font:500 clamp(24px,3vw,34px) "JetBrains Mono",monospace;color:#f2f6ff;letter-spacing:-.04em}
+.sot-details{margin-top:28px!important;border:1px solid rgba(138,151,184,.18)!important;border-radius:4px!important;
+  background:#07090f!important}
+.sot-details summary{padding:18px 20px!important;color:#f2f6ff!important;font-weight:600}
+.sot-about{padding:4px 24px 24px!important;color:#b9c3d6!important;line-height:1.8}
+.sot-about h3{margin-top:28px!important;color:#f2f6ff!important}
+.sot-about table{margin:14px 0 26px;background:#090e18}
+.sot-about th{background:#101a25;color:#b9c3d6}
+.sot-about th:last-child,.sot-about td:last-child{background:rgba(45,212,191,.045)}
+.sot-about li{margin-block:10px}
+.sot-g-title{margin:0 0 10px}
+.sot-g>div>p{max-width:850px;margin-bottom:22px}
+.sot-g .row{padding:0!important;border-radius:4px!important;background:#080b12!important}
+.sot-g .row summary{display:flex;justify-content:space-between;align-items:center;gap:18px;cursor:pointer;
+  padding:15px 18px;color:#e8eefb;font-weight:600;list-style:none}
+.sot-g .row summary::-webkit-details-marker{display:none}
+.sot-g .row summary:after{content:"+";font:500 20px "JetBrains Mono",monospace;color:#2dd4bf}
+.sot-g .row[open] summary:after{content:"−"}
+.sot-g .row .pics{padding:0 16px 16px}
+.sot-g .row .st{margin:0;color:#8a97b8;font-weight:400}
+.sot-g .pr img{outline:2px solid #2dd4bf;outline-offset:1px}
+.sot-g .un img{outline:2px solid rgba(251,113,133,.72);outline-offset:1px}
+.sot-g .figcaption,.sot-g figcaption{line-height:1.45}
+.sot-page-head .urdu{line-height:2.1}
+.urdu .sot-stat strong{direction:ltr;text-align:right}
+@media(max-width:980px){.sot-stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.sot-topbar{align-items:flex-start!important;flex-direction:column!important}
+  .sot-topbar .sot-nav{padding-inline:0}.sot-lang-switch{min-width:0!important;width:100%!important}
+  .sot-page-head{padding:18px;margin-block:16px 22px}.sot-workspace{gap:12px!important}
+  .sot-panel{padding:12px!important}.sot-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .sot-stat{min-height:96px;padding:13px}.sot-g .row summary{align-items:flex-start;flex-direction:column;gap:5px}
+  .sot-g .row .pics{padding:0 10px 12px}}
 """
 
 SHIELD = ('<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M32 4l22 8v17c0 15-9.5 25.500-22 31C19.500 54.500 10 44 '
@@ -254,6 +393,54 @@ def hero(lang: str) -> str:
     chips = "".join(f"<span>{escape(c)}</span>" for c in t["chips"])
     return wrap(f'<div class="sot-hero">{SHIELD}<div><h1>{name}</h1><div class="tag">{escape(t["tagline"])}</div>'
                 f'<p>{escape(t["sub"])}</p><div class="sot-chips">{chips}</div></div></div>', lang)
+
+
+def nav(lang: str, active: str) -> str:
+    t = T[lang]
+    links = (
+        ("protect", "/protect", t["nav_protect"]),
+        ("editing", "/editing", t["nav_editing"]),
+        ("limits", "/limits", t["nav_limits"]),
+    )
+    items = "".join(
+        f'<a class="{("active" if key == active else "")}" href="{href}?lang={lang}" target="_top">{escape(label)}</a>'
+        for key, href, label in links
+    )
+    return wrap(
+        f'<header class="sot-nav"><a class="sot-brand" href="/?lang={lang}" target="_top"><span>SOTERIA</span></a>'
+        f'<nav class="sot-nav-links" aria-label="Primary navigation">{items}</nav>'
+        f'<details class="sot-nav-menu"><summary>{escape(t["menu"])}</summary><nav>{items}</nav></details>'
+        '</header>',
+        lang,
+    )
+
+
+def page_header(lang: str, title: str, description: str) -> str:
+    return wrap(
+        f'<header class="sot-page-head"><span class="sot-kicker">SOTERIA / {escape(title.upper())}</span>'
+        f'<h1 class="sot-page-title">{escape(title)}</h1><p class="sot-page-sub">{escape(description)}</p></header>',
+        lang,
+    )
+
+
+def section_label(text: str, number: str) -> str:
+    return f'<div class="sot-section-label"><span>{escape(number)}</span><strong>{escape(text)}</strong></div>'
+
+
+def limits_summary(lang: str) -> str:
+    t = T[lang]
+    cards = (
+        (t["stat_faces"], "400"),
+        (t["stat_arcface"], "0.68"),
+        (t["stat_adaface"], "0.71"),
+        (t["stat_clip"], "0.85"),
+        (t["stat_speed"], "16 ms"),
+    )
+    markup = "".join(
+        f'<article class="sot-stat"><span>{escape(label)}</span><strong dir="ltr">{value}</strong></article>'
+        for label, value in cards
+    )
+    return wrap(f'<section class="sot-stat-grid" aria-label="{escape(t["limits_intro"])}">{markup}</section>', lang)
 
 
 def message(text: str, lang: str, pulse: bool = False) -> str:
@@ -289,7 +476,7 @@ def face_card(face: dict | None, t: dict, threshold: float, no_detector: bool = 
                 rows += (f'<div class="sot-row"><div class="lab"><span>{name} · {extra}</span><b>{v:+.2f}</b></div>'
                          f'{_bar(v, COLOR[_tone(v, threshold)], threshold)}</div>')
     return (head + f'<div class="sot-verdict {tone}">{verdict}</div>{rows}'
-            f'<div class="sot-cap">│ {t["threshold"]} {threshold:.1f} · {t["orig"]} = +1.00</div></div>')
+            f'<div class="sot-cap">{t["threshold"]} {threshold:.1f} · {t["orig"]} = +1.00</div></div>')
 
 
 def clip_card(clip: dict, t: dict) -> str:
@@ -384,14 +571,16 @@ def gallery_html(lang: str) -> str:
         items = sorted(g["items"], key=lambda i: -i["change_protected"])
         k = sum(i["change_protected"] > i["change_noise"] for i in items)
         rows = ""
-        for i in items:
+        for case_index, i in enumerate(items, start=1):
             f = i["files"]
-            pics = "".join(f'<figure class="{c}"><img loading="lazy" src="gallery/{f[name]}" alt="{escape(t[cap])}">'
+            pics = "".join(f'<figure class="{c}"><img loading="lazy" src="/gallery/{f[name]}" alt="{escape(t[cap])}">'
                            f'<figcaption>{t[cap]}</figcaption></figure>'
                            for name, cap, c in (("input", "g_in", ""), ("unprotected", "g_un", "un"), ("noise", "g_no", ""),
                                                 ("protected", "g_pr", "pr")) if name in f)
             stat = t["g_stat"].format(a=i["change_protected"], b=i["change_noise"])
-            rows += f'<div class="row"><div class="pics">{pics}</div><div class="st">{stat}</div></div>'
+            opened = " open" if case_index == 1 else ""
+            rows += (f'<details class="row"{opened}><summary><span>{escape(t["g_case"].format(i=case_index))}</span>'
+                     f'<span class="st">{stat}</span></summary><div class="pics">{pics}</div></details>')
         out += (f'<div class="sot-h2">{escape(g["title"])}</div><p class="sot-p">{t["g_sub"].format(n=len(items))} '
                 f'<b style="color:var(--sot-safe)">{t["g_sum"].format(k=k, n=len(items))}</b></p><div class="sot-g">{rows}</div>')
     return wrap(f'<div class="sot-h2">{t["g_title"]}</div>{out}', lang)

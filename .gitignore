@@ -9,3 +9,4 @@ surrogate_check/
 *.safetensors
 space/
 .pytest_tmp/
+demo/SOTERIA_UI_REDESIGN.md

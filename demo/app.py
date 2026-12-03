@@ -35,7 +35,7 @@ import gradio as gr                               # noqa: E402
 import torch                                      # noqa: E402
 import uvicorn                                    # noqa: E402
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile   # noqa: E402
-from fastapi.responses import Response            # noqa: E402
+from fastapi.responses import Response, FileResponse, RedirectResponse   # noqa: E402
 from fastapi.staticfiles import StaticFiles       # noqa: E402
 
 from soteria.infer import cloak_image, load_generator   # noqa: E402
@@ -238,38 +238,102 @@ def switch_language(lang):
 
 EN = ui.T["en"]
 SAMPLES = sorted(str(p) for p in (HERE / "samples").glob("*.jpg"))
-with gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S)) as demo:
-    lang = gr.Radio(ui.LANGS, value="en", label="Language / زبان", container=False)
-    hero = gr.HTML(ui.hero("en"))
-    with gr.Tabs():
-        with gr.Tab(EN["tab_live"]) as tab_live:
-            with gr.Row():
-                with gr.Column():
-                    image = gr.Image(type="pil", label=EN["image"], sources=["upload", "webcam", "clipboard"], height=400)
-                    if SAMPLES:
-                        gr.Examples(SAMPLES, image, label=EN["samples"])
-                    size = gr.Dropdown(ui.size_choices("en"), value=ui.DEFAULT_SIZE, label=EN["size"])
-                    target = gr.Radio(ui.target_choices("en"), value="identity", label=EN["target"])
-                    decoy = gr.Dropdown(DECOYS, value=DECOYS[0], label=EN["decoy"])
-                    notice = gr.Checkbox(value=True, label=EN["notice"])
-                    with gr.Row():
-                        fast = gr.Button(EN["fast"], elem_classes="sot-fast")
-                        maximum = gr.Button(EN["max"], elem_classes="sot-max")
-                with gr.Column():
-                    slider = gr.ImageSlider(type="pil", format="jpeg", label=EN["slider"], height=400)
-                    stats = gr.Markdown()
-                    download = gr.File(label=EN["download"])
-            view = gr.HTML(ui.message(EN["idle"], "en"))
-        with gr.Tab(EN["tab_gallery"]) as tab_gallery:
-            gallery = gr.HTML(ui.gallery_html("en"))
-        with gr.Tab(EN["tab_about"]) as tab_about:
-            about = gr.Markdown(EN["about"])
+demo = gr.Blocks(title="Soteria", delete_cache=(600, KEEP_OUTPUT_S))
 
-    inputs, outputs = [image, size, lang, notice], [slider, download, stats, view]
-    fast.click(protect, [*inputs, target], outputs, api_name="cloak", concurrency_limit=2)
-    maximum.click(protect_max, [*inputs, decoy], outputs, api_name="cloak_max", concurrency_limit=1)
-    lang.change(switch_language, lang, [hero, image, size, target, decoy, notice, fast, maximum, slider, download, stats, view,
-                                        tab_live, tab_gallery, tab_about, gallery, about], api_name=False)
+
+def switch_protect(lang):
+    t = ui.T[lang]
+    return (ui.nav(lang, "protect"), ui.page_header(lang, t["page_protect"], t["sub"]),
+            ui.section_label(t["photo_step"], "01"), ui.section_label(t["settings_step"], "02"),
+            ui.section_label(t["instant_title"], "02A"), ui.section_label(t["maximum_title"], "02B"),
+            ui.section_label(t["result_step"], "03"),
+            gr.update(label=t["image"]), gr.update(label=t["size"], choices=ui.size_choices(lang)),
+            gr.update(label=t["target"], choices=ui.target_choices(lang)), gr.update(label=t["decoy"]),
+            gr.update(label=t["notice"]), gr.update(value=t["fast"]), gr.update(value=t["max"]),
+            gr.update(label=t["slider"]), gr.update(label=t["download"]), ui.message(t["idle"], lang))
+
+
+with demo.route("Protect", "/protect"):
+    lang_state = gr.BrowserState("en", storage_key="soteria_lang")
+    with gr.Row(elem_classes=["sot-topbar"]):
+        nav_html = gr.HTML(ui.nav("en", "protect"))
+        lang = gr.Radio(ui.LANGS, value="en", label="Language / زبان", container=False,
+                        elem_classes=["sot-lang-switch"])
+    header = gr.HTML(ui.page_header("en", EN["page_protect"], EN["sub"]))
+    photo_heading = gr.HTML(ui.section_label(EN["photo_step"], "01"))
+    with gr.Row(elem_classes=["sot-workspace"]):
+        with gr.Column(scale=5):
+            with gr.Group(elem_classes=["sot-panel"]):
+                image = gr.Image(type="pil", label=EN["image"], sources=["upload", "webcam", "clipboard"], height=330)
+                if SAMPLES:
+                    gr.Examples(SAMPLES, image, label=EN["samples"])
+                with gr.Row():
+                    size = gr.Dropdown(ui.size_choices("en"), value=ui.DEFAULT_SIZE, label=EN["size"])
+                    notice = gr.Checkbox(value=True, label=EN["notice"])
+            settings_heading = gr.HTML(ui.section_label(EN["settings_step"], "02"))
+            with gr.Row():
+                with gr.Group(elem_classes=["sot-mode-card", "sot-mode-fast"]):
+                    fast_heading = gr.HTML(ui.section_label(EN["instant_title"], "02A"))
+                    target = gr.Radio(ui.target_choices("en"), value="identity", label=EN["target"])
+                    fast = gr.Button(EN["fast"], elem_classes="sot-fast")
+                with gr.Group(elem_classes=["sot-mode-card", "sot-mode-max"]):
+                    max_heading = gr.HTML(ui.section_label(EN["maximum_title"], "02B"))
+                    decoy = gr.Dropdown(DECOYS, value=DECOYS[0], label=EN["decoy"])
+                    maximum = gr.Button(EN["max"], elem_classes="sot-max")
+        with gr.Column(scale=6):
+            result_heading = gr.HTML(ui.section_label(EN["result_step"], "03"))
+            with gr.Group(elem_classes=["sot-panel", "sot-result-panel"]):
+                slider = gr.ImageSlider(type="pil", format="jpeg", label=EN["slider"], height=430)
+                stats = gr.Markdown()
+                download = gr.File(label=EN["download"])
+    view = gr.HTML(ui.message(EN["idle"], "en"))
+
+    protect_inputs = [image, size, lang, notice]
+    protect_outputs = [slider, download, stats, view]
+    fast.click(protect, [*protect_inputs, target], protect_outputs, api_name="cloak", concurrency_limit=2)
+    maximum.click(protect_max, [*protect_inputs, decoy], protect_outputs, api_name="cloak_max", concurrency_limit=1)
+    lang.change(switch_protect, lang,
+                [nav_html, header, photo_heading, settings_heading, fast_heading, max_heading, result_heading,
+                 image, size, target, decoy, notice, fast, maximum, slider, download, view],
+                api_name=False)
+
+
+def switch_editing(lang):
+    t = ui.T[lang]
+    return ui.nav(lang, "editing"), ui.page_header(lang, t["page_editing"], t["g_sub"].format(n=16)), ui.gallery_html(lang)
+
+
+with demo.route("AI editing test", "/editing"):
+    with gr.Row(elem_classes=["sot-topbar"]):
+        edit_nav = gr.HTML(ui.nav("en", "editing"))
+        edit_lang = gr.Radio(ui.LANGS, value="en", label="Language / زبان", container=False,
+                             elem_classes=["sot-lang-switch"])
+    edit_header = gr.HTML(ui.page_header("en", EN["page_editing"], EN["g_sub"].format(n=16)))
+    edit_gallery = gr.HTML(ui.gallery_html("en"))
+    edit_lang.change(switch_editing, edit_lang, [edit_nav, edit_header, edit_gallery], api_name=False)
+
+
+def switch_limits(lang):
+    t = ui.T[lang]
+    return ui.nav(lang, "limits"), ui.page_header(lang, t["page_limits"], ""), ui.rtl_md(t["about"], lang)
+
+
+with demo.route("What it can and cannot do", "/limits"):
+    with gr.Row(elem_classes=["sot-topbar"]):
+        limit_nav = gr.HTML(ui.nav("en", "limits"))
+        limit_lang = gr.Radio(ui.LANGS, value="en", label="Language / زبان", container=False,
+                              elem_classes=["sot-lang-switch"])
+    limit_header = gr.HTML(ui.page_header("en", EN["page_limits"], ""))
+    limit_summary = gr.HTML(ui.limits_summary("en"))
+    with gr.Accordion(EN["limits_details"], open=False, elem_classes=["sot-details"]) as limit_details:
+        limit_about = gr.Markdown(EN["about"], elem_classes=["sot-about"])
+
+    def update_limits(lang):
+        nav_html, page, about = switch_limits(lang)
+        return nav_html, page, ui.limits_summary(lang), about, gr.update(label=ui.T[lang]["limits_details"])
+
+    limit_lang.change(update_limits, limit_lang,
+                      [limit_nav, limit_header, limit_summary, limit_about, limit_details], api_name=False)
 
 
 # ------------------------------------------------------------------ REST API
@@ -305,10 +369,40 @@ def cloak_api(file: UploadFile = File(...),
 if (HERE / "gallery").is_dir():
     api.mount("/gallery", StaticFiles(directory=HERE / "gallery"), name="gallery")
 
+static_dir = HERE / "static"
+if static_dir.is_dir():
+    api.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+
+@api.get("/")
+def landing():
+    return FileResponse(static_dir / "landing" / "index.html", media_type="text/html")
+
+
+def gradio_page_redirect(page: str, lang: str) -> RedirectResponse:
+    lang = lang if lang in {"en", "ur"} else "en"
+    return RedirectResponse(f"/app/{page}?lang={lang}", status_code=307)
+
+
+@api.get("/protect", include_in_schema=False)
+def protect_page(lang: str = "en"):
+    return gradio_page_redirect("protect", lang)
+
+
+@api.get("/editing", include_in_schema=False)
+def editing_page(lang: str = "en"):
+    return gradio_page_redirect("editing", lang)
+
+
+@api.get("/limits", include_in_schema=False)
+def limits_page(lang: str = "en"):
+    return gradio_page_redirect("limits", lang)
+
+
 # Gradio 6 takes css/head/theme here rather than on Blocks.
-app = gr.mount_gradio_app(api, demo, path="/", max_file_size=f"{MAX_UPLOAD_MB}mb", css=ui.CSS, head=ui.HEAD,
+app = gr.mount_gradio_app(api, demo, path="/app", max_file_size=f"{MAX_UPLOAD_MB}mb", theme=gr.themes.Base(), css=ui.CSS, head=ui.HEAD,
                           js="() => document.documentElement.classList.add('dark')",
-                          allowed_paths=[str(OUT_DIR)])
+                          allowed_paths=[str(OUT_DIR), str(HERE / "gallery")])
 
 if __name__ == "__main__":
     if AI_ON:

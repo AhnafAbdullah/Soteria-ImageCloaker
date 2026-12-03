@@ -68,6 +68,21 @@ def test_health_and_cloak(app_module):
                        files={"file": ("p.jpg", jpeg(0), "image/jpeg")}).status_code == 422
 
 
+def test_root_and_page_aliases_navigate_to_gradio(app_module):
+    client = TestClient(app_module.app)
+    landing = client.get("/")
+    assert landing.status_code == 200 and b'href="/protect"' in landing.content
+
+    for alias, destination in (("protect", "protect"), ("editing", "editing"), ("limits", "limits")):
+        response = client.get(f"/{alias}?lang=ur", follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers["location"] == f"/app/{destination}?lang=ur"
+        assert client.get(response.headers["location"]).status_code == 200
+
+    assert client.get("/protect?lang=unexpected", follow_redirects=False).headers["location"] == \
+        "/app/protect?lang=en"
+
+
 def test_rights_notice_metadata(app_module):
     import xml.etree.ElementTree as ET
     client = TestClient(app_module.app)

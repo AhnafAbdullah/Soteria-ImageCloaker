@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 MODULES = ["__init__.py", "generator.py", "mask.py", "infer.py",       # cloaking
            "surrogates.py", "augment.py", "config.py"]                 # the AI view and maximum mode
 APP_FILES = ["app.py", "ui.py", "ai_view.py"]
-APP_DIRS = ["gallery", "samples"]
+APP_DIRS = ["gallery", "samples", "static"]
 GRADIO_VERSION = "6.32.0"        # what the demo was tested with; HF installs it from sdk_version
 
 # Gradio (and its FastAPI / uvicorn) come from the Space's sdk_version, so they
@@ -48,7 +48,6 @@ python-multipart
 SPACE_README = """\
 ---
 title: Soteria
-emoji: 🛡️
 colorFrom: indigo
 colorTo: blue
 sdk: gradio
